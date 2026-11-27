@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Khối 1: cài 9router trên Ubuntu. Chạy bằng user thường (không sudo); đoạn cài service sẽ tự gọi sudo.
-#   ./install.sh --version <phiên bản 9router đang dùng trong WSL> [--node 22]
+#   ./install.sh --version 0.5.95 [--node 24]
 # Phiên bản xem trong WSL: source ~/.nvm/nvm.sh; npm ls -g --depth=0
 # Script KHÔNG enable/start service: làm tay theo README.md sau khi đã chép dữ liệu.
 set -euo pipefail
-VERSION=""; NODE_MAJOR="22"
+VERSION=""; NODE_MAJOR="24"
 while [ $# -gt 0 ]; do
   case "$1" in
     --version) VERSION="$2"; shift 2;;
