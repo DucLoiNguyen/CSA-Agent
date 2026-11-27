@@ -1,0 +1,13 @@
+[Unit]
+Description=9router (proxy model AI cho Hermes, chỉ nghe 127.0.0.1:20128)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+ExecStart=/bin/bash -lc 'source @HOME@/.nvm/nvm.sh; exec 9router -H 127.0.0.1 -n -l --skip-update'
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
