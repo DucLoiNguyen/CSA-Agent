@@ -1,0 +1,137 @@
+import contextlib
+import io
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from ticket_triage.cli import main
+from ticket_triage.cursor import CursorStore
+from ticket_triage.errors import LedgerError, LlmError
+from ticket_triage.ledger import TicketLedger
+from ticket_triage.models import TicketDraft
+from ticket_triage.pipeline import process_group
+
+FIXTURE = Path(__file__).parent / "fixtures" / "messages.jsonl"
+
+
+def draft(anchor="m1", sources=("m1",), title="T"):
+    return TicketDraft(title, "other", anchor, tuple(sources))
+
+
+class FakeClient:
+    def __init__(self, *tickets, error=None):
+        self.tickets, self.error, self.calls = tickets, error, 0
+
+    def complete(self, system, user):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return json.dumps({"tickets": list(self.tickets)}, ensure_ascii=False)
+
+
+T1 = {"title": "Tạo TK", "request_type": "create_account", "anchor_message_id": "m1", "source_message_ids": ["m1", "m3"]}
+T2 = {"title": "Quên mật khẩu", "request_type": "reset_password", "anchor_message_id": "m4", "source_message_ids": ["m4"]}
+
+
+class LedgerTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ledger = TicketLedger(Path(self._tmp.name) / "ledger.jsonl")
+
+    def test_key_tang_dan(self):
+        self.assertEqual(self.ledger.add("g", draft("a", ("a",))).ticket["key"], "T-00001")
+        self.assertEqual(self.ledger.add("g", draft("b", ("b",))).ticket["key"], "T-00002")
+
+    def test_chong_trung_theo_tin_neo(self):
+        self.ledger.add("g", draft("a", ("a",)))
+        res = self.ledger.add("g", draft("a", ("a",), title="khác tiêu đề"))
+        self.assertEqual((res.ticket, res.duplicate_of), (None, "T-00001"))
+        self.assertEqual(len(self.ledger.tickets()), 1)
+
+    def test_chong_trung_khi_tin_nguon_giao_nhau(self):
+        self.ledger.add("g", draft("a", ("a", "x")))
+        self.assertEqual(self.ledger.add("g", draft("b", ("b", "x"))).duplicate_of, "T-00001")
+
+    def test_khac_nhom_khong_coi_la_trung(self):
+        self.ledger.add("g1", draft("a", ("a",)))
+        self.assertIsNotNone(self.ledger.add("g2", draft("a", ("a",))).ticket)
+
+    def test_dong_sau_de_dong_truoc(self):
+        self.ledger.add("g", draft("a", ("a",)))
+        self.ledger._append({"key": "T-00001", "status": "resolved"})
+        self.assertEqual(self.ledger.tickets()[0]["status"], "resolved")
+        self.assertEqual(self.ledger.tickets()[0]["title"], "T")
+
+    def test_so_hong_bao_loi(self):
+        self.ledger.path.write_text("{hong\n", encoding="utf-8")
+        with self.assertRaises(LedgerError):
+            self.ledger.tickets()
+
+
+class ProcessGroupTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.hist = self.dir / "g.jsonl"
+        shutil.copy(FIXTURE, self.hist)
+        self.cursor = self.dir / "c" / "g.json"
+        self.ledger = TicketLedger(self.dir / "ledger.jsonl")
+
+    def run_group(self, client, **kw):
+        return process_group("g", self.hist, self.cursor, self.ledger, client, **kw)
+
+    def test_ghi_so_roi_doi_cursor(self):
+        res = self.run_group(FakeClient(T1, T2))
+        self.assertEqual((res.created, res.advanced_to), (["T-00001", "T-00002"], 4))
+        self.assertEqual(CursorStore(self.cursor).get(), 4)
+
+    def test_chay_lai_khong_con_tin_thi_khong_goi_model(self):
+        self.run_group(FakeClient(T1))
+        client = FakeClient(T1)
+        self.assertIsNone(self.run_group(client).advanced_to)
+        self.assertEqual(client.calls, 0)
+
+    def test_loi_model_khong_doi_cursor_va_khong_ghi_so(self):
+        with self.assertRaises(LlmError):
+            self.run_group(FakeClient(error=LlmError("503")))
+        self.assertFalse(self.cursor.exists())
+        self.assertEqual(self.ledger.tickets(), [])
+
+    def test_dry_run_khong_ghi_gi(self):
+        res = self.run_group(FakeClient(T1), dry_run=True)
+        self.assertEqual((res.advanced_to, self.ledger.tickets()), (None, []))
+        self.assertFalse(self.cursor.exists())
+
+    def test_xu_ly_lai_cung_cua_so_khong_tao_ticket_lap(self):
+        self.run_group(FakeClient(T1))
+        self.cursor.unlink()            # giả lập máy tắt trước khi kịp dời cursor
+        res = self.run_group(FakeClient(T1))
+        self.assertEqual((res.created, len(res.duplicates)), ([], 1))
+        self.assertEqual(len(self.ledger.tickets()), 1)
+
+    def test_gioi_han_cua_so_dung_giua_chung(self):
+        res = self.run_group(FakeClient(), limit=2)
+        self.assertEqual(res.advanced_to, 2)
+
+    def test_cli_run_va_tickets(self):
+        hist_dir = self.dir / "h"
+        hist_dir.mkdir()
+        shutil.copy(FIXTURE, hist_dir / "g.jsonl")
+        base = ["--history-dir", str(hist_dir), "--cursor-dir", str(self.dir / "cur"), "--ledger", str(self.dir / "l.jsonl")]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main(base + ["run"], client=FakeClient(T1, T2)), 0)
+            self.assertEqual(main(base + ["run"], client=FakeClient(T1, T2)), 0)   # lần 2: hết tin
+            main(base + ["tickets"])
+        text = out.getvalue()
+        self.assertIn("tạo=2", text)
+        self.assertEqual(text.count("T-0000"), 2 + 2)   # 2 ở dòng run, 2 ở dòng liệt kê (lần chạy lại không in gì)
+        self.assertIn("Quên mật khẩu", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,3 +11,7 @@ class CursorError(TicketTriageError):
 
 class LlmError(TicketTriageError):
     """Không gọi được model hoặc phản hồi không dùng được."""
+
+
+class LedgerError(TicketTriageError):
+    """Sổ ticket bị hỏng hoặc không ghi được."""

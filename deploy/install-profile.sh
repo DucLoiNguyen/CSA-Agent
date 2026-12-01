@@ -33,7 +33,7 @@ ZALO_HISTORY_DIR=$HISTORY_DIR
 TICKET_STATE_DIR=$STATE_DIR
 ENVEOF
 chmod 600 "$HOME/.config/ticket-triage.env"
-install -m 755 "$REPO/ticket-triage/scripts/ticket-scan.sh" "$PROFILE_DIR/scripts/ticket-scan.sh"
+for s in ticket-scan.sh ticket-run.sh; do install -m 755 "$REPO/ticket-triage/scripts/$s" "$PROFILE_DIR/scripts/$s"; done
 
 # 3. cron TẠM DỪNG (lịch giờ Việt Nam, 7-19 giờ thứ Hai-Sáu, mỗi 15 phút)
 if hermes -p "$PROFILE" cron list 2>/dev/null | grep -q "$JOB"; then

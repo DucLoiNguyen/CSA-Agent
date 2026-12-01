@@ -6,9 +6,11 @@ import json
 import sys
 
 from .cursor import CursorStore
-from .errors import CursorError, LlmError
+from .errors import CursorError, LedgerError, LlmError
 from .history import MAX_WINDOW_LINES, HistoryReader
 from .inbox import scan_inbox
+from .ledger import TicketLedger
+from .pipeline import process_group
 from .llm import OpenAiCompatClient
 from .triage import propose_tickets
 
@@ -18,7 +20,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--history", help="file lịch sử JSONL của một nhóm (show, advance)")
     parser.add_argument("--cursor", help="file cursor JSON (show, advance)")
     parser.add_argument("--history-dir", help="thư mục chứa <nhóm>.jsonl (status)")
-    parser.add_argument("--cursor-dir", help="thư mục chứa <nhóm>.json (status)")
+    parser.add_argument("--cursor-dir", help="thư mục chứa <nhóm>.json (status, run)")
+    parser.add_argument("--ledger", help="file sổ ticket ledger.jsonl (run, tickets)")
     sub = parser.add_subparsers(dest="command", required=True)
     show = sub.add_parser("show", help="in các tin mới kể từ cursor")
     show.add_argument("--limit", type=int, default=MAX_WINDOW_LINES)
@@ -26,6 +29,10 @@ def build_parser() -> argparse.ArgumentParser:
     adv.add_argument("line", type=int)
     propose = sub.add_parser("propose", help="gọi model đề xuất ticket cho các tin mới (chỉ in, không ghi sổ, không dời cursor)")
     propose.add_argument("--limit", type=int, default=MAX_WINDOW_LINES)
+    run = sub.add_parser("run", help="xử lý mọi nhóm còn tin: model đề xuất -> ghi sổ -> dời cursor")
+    run.add_argument("--limit", type=int, default=MAX_WINDOW_LINES)
+    run.add_argument("--dry-run", action="store_true", help="gọi model nhưng không ghi sổ, không dời cursor")
+    sub.add_parser("tickets", help="liệt kê ticket trong sổ")
     status = sub.add_parser("status", help="liệt kê nhóm còn tin chưa xử lý (im lặng nếu không có)")
     status.add_argument("--all", action="store_true", help="in cả nhóm không có tin chờ")
     return parser
@@ -39,6 +46,14 @@ def main(argv: list[str] | None = None, client=None) -> int:
         if not (args.history_dir and args.cursor_dir):
             parser.error("status cần --history-dir và --cursor-dir")
         return _run_status(args)
+    if args.command == "run":
+        if not (args.history_dir and args.cursor_dir and args.ledger):
+            parser.error("run cần --history-dir, --cursor-dir và --ledger")
+        return _run_all(args, client)
+    if args.command == "tickets":
+        if not args.ledger:
+            parser.error("tickets cần --ledger")
+        return _run_tickets(args)
     if not (args.history and args.cursor):
         parser.error(f"{args.command} cần --history và --cursor")
     history = HistoryReader(args.history)
@@ -64,6 +79,48 @@ def main(argv: list[str] | None = None, client=None) -> int:
     except (CursorError, LlmError) as exc:
         print(f"LỖI: {exc}", file=sys.stderr)
         return 2
+
+
+def _run_all(args: argparse.Namespace, client) -> int:
+    """Mỗi nhóm một cửa sổ. Lỗi ở một nhóm không chặn nhóm khác; có lỗi thì thoát mã 1."""
+    from pathlib import Path
+
+    try:
+        statuses = [s for s in scan_inbox(args.history_dir, args.cursor_dir) if s.pending]
+        if not statuses:
+            return 0
+        client = client or OpenAiCompatClient.from_env()
+    except (CursorError, LlmError) as exc:
+        print(f"LỖI: {exc}", file=sys.stderr)
+        return 2
+    ledger = TicketLedger(args.ledger)
+    failed = False
+    for st in statuses:
+        try:
+            res = process_group(
+                st.group_id,
+                Path(args.history_dir) / f"{st.group_id}.jsonl",
+                Path(args.cursor_dir) / f"{st.group_id}.json",
+                ledger, client, args.limit, args.dry_run,
+            )
+        except (CursorError, LlmError, LedgerError) as exc:
+            print(f"LỖI nhóm {st.group_id}: {exc} (cursor giữ nguyên)", file=sys.stderr)
+            failed = True
+            continue
+        for warning in res.warnings:
+            print(f"CẢNH BÁO nhóm {st.group_id}: {warning}", file=sys.stderr)
+        print(f"{st.group_id}\ttạo={len(res.created)} {' '.join(res.created)}\ttrùng={len(res.duplicates)}\tcursor->{res.advanced_to}")
+    return 1 if failed else 0
+
+
+def _run_tickets(args: argparse.Namespace) -> int:
+    try:
+        for t in TicketLedger(args.ledger).tickets():
+            print(f"{t['key']}\t{t['status']}\t{t['group_id']}\t{t['request_type']}\t{t['title']}")
+    except LedgerError as exc:
+        print(f"LỖI: {exc}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def _run_status(args: argparse.Namespace) -> int:

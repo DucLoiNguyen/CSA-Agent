@@ -15,7 +15,7 @@ PYTHONPATH=src python3 -m ticket_triage.cli --history tests/fixtures/messages.js
 1. [x] Đọc tin mới theo cursor (số dòng) + chốt chặn dời cursor (`cursor.py`, `history.py`)
 2. [x] Profile `ticket` và cron `--no-agent` của Hermes (`inbox.py`, `scripts/ticket-scan.sh`, `../deploy/install-profile.sh`)
 3. [x] Gọi LLM qua 9router để đề xuất ticket JSON (`llm.py`, `triage.py`, `prompts/`, lệnh `propose`)
-4. [ ] Sổ ticket (ledger) và chống trùng theo mã tin neo
+4. [x] Sổ ticket (ledger) và chống trùng theo mã tin neo (`ledger.py`, `pipeline.py`, lệnh `run`, `tickets`)
 5. [ ] Chốt chặn bằng mã khi LLM sai
 6. [ ] Xuất CSV, đẩy Jira
 7. [ ] Khoá flock, bỏ lượt khi khách còn nhắn
@@ -51,3 +51,16 @@ Kỳ vọng: in ra danh sách JSON ticket (ví dụ 1 ticket "tạo tài khoản
 - `llm.py`: gọi `/chat/completions` (luôn `stream: false`, vì 9router trả SSE nếu không đặt), chỉ thư viện chuẩn.
 - `triage.py`: dựng prompt, rồi KIỂM TRA mọi thứ model trả (mã tin neo phải có trong cửa sổ, loại lạ thành `other`, confidence 0-1). Không tin model.
 - `prompts/triage_system.md`: quy tắc phân loại, sửa ở đây khi muốn đổi hành vi.
+
+## Bước 4: sổ ticket, chống trùng, dời cursor
+```bash
+cd ~/CSA-Agent && git pull && ./deploy/install-profile.sh      # chép thêm ticket-run.sh vào profile
+bash ~/.hermes/profiles/ticket/scripts/ticket-run.sh --dry-run   # gọi model, chỉ in, KHÔNG ghi sổ/cursor
+bash ~/.hermes/profiles/ticket/scripts/ticket-run.sh             # ghi sổ + dời cursor
+bash ~/.hermes/profiles/ticket/scripts/ticket-run.sh             # lần 2: hết tin, im lặng
+PYTHONPATH=src python3 -m ticket_triage.cli --ledger ~/.hermes/profiles/ticket/zalo-tickets/ledger.jsonl tickets
+```
+(Chạy từ thư mục `ticket-triage` cho lệnh cuối.) Dữ liệu thử là `tests/fixtures/messages.jsonl` (nhóm `messages`); chạy xong muốn thử lại thì xoá `~/.hermes/profiles/ticket/zalo-tickets/{ledger.jsonl,cursors}`.
+- `ledger.py`: sổ JSONL chỉ nối thêm, dòng sau đè dòng trước cùng `key`; chống trùng nếu tin neo/tin nguồn đã được ticket cũ cùng nhóm phủ.
+- `pipeline.py`: **thứ tự cố định** model -> ghi sổ (fsync) -> dời cursor. Máy tắt giữa chừng thì lần sau xử lý lại cùng cửa sổ, chống trùng ngăn ticket lặp. Lỗi model thì không ghi gì, không dời cursor.
+- Rủi ro đã biết (xử lý ở bước 5): model có thể trả `{"tickets": []}` dù có yêu cầu rõ; hiện cursor vẫn dời nên yêu cầu đó bị bỏ sót.
