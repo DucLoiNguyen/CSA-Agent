@@ -14,3 +14,6 @@ where = ["src"]
 
 [project.scripts]
 ticket-triage = "ticket_triage.cli:main"
+
+[tool.setuptools.package-data]
+ticket_triage = ["prompts/*.md"]

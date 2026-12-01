@@ -14,7 +14,7 @@ PYTHONPATH=src python3 -m ticket_triage.cli --history tests/fixtures/messages.js
 ## Lộ trình
 1. [x] Đọc tin mới theo cursor (số dòng) + chốt chặn dời cursor (`cursor.py`, `history.py`)
 2. [x] Profile `ticket` và cron `--no-agent` của Hermes (`inbox.py`, `scripts/ticket-scan.sh`, `../deploy/install-profile.sh`)
-3. [ ] Gọi LLM qua 9router để tạo ticket JSON
+3. [x] Gọi LLM qua 9router để đề xuất ticket JSON (`llm.py`, `triage.py`, `prompts/`, lệnh `propose`)
 4. [ ] Sổ ticket (ledger) và chống trùng theo mã tin neo
 5. [ ] Chốt chặn bằng mã khi LLM sai
 6. [ ] Xuất CSV, đẩy Jira
@@ -37,3 +37,17 @@ Cấu hình nằm ở `~/.config/ticket-triage.env` (thư mục lịch sử, sta
 - `src/ticket_triage/`: `history.py` (đọc tin), `cursor.py` (nhớ vị trí), `inbox.py` (quét nhiều nhóm), `cli.py` (lệnh).
 - `scripts/`: script chạy trong cron của Hermes (cầu nối giữa Hermes và mã Python).
 - `../deploy/`: script cài đặt trên máy (profile, cron).
+
+## Bước 3: LLM đề xuất ticket (chỉ in, chưa ghi sổ, chưa dời cursor)
+Thêm khoá 9router vào `~/.config/ticket-triage.env` (file này chmod 600, KHÔNG đưa vào repo/chat):
+```bash
+echo 'TICKET_LLM_API_KEY=<khoá 9router>' >> ~/.config/ticket-triage.env     # dán khoá thật, tự gõ
+echo 'TICKET_LLM_MODEL=csa' >> ~/.config/ticket-triage.env                  # hoặc gemini/gemini-3.5-flash-lite
+cd ~/CSA-Agent/ticket-triage
+set -a; source ~/.config/ticket-triage.env; set +a
+PYTHONPATH=src python3 -m ticket_triage.cli --history tests/fixtures/messages.jsonl --cursor /tmp/c.json propose
+```
+Kỳ vọng: in ra danh sách JSON ticket (ví dụ 1 ticket "tạo tài khoản" của Khách A gộp tin chữ + tệp, 1 ticket "quên mật khẩu" của Khách C). Kết quả có thể khác nhau giữa các lần vì model không tất định.
+- `llm.py`: gọi `/chat/completions` (luôn `stream: false`, vì 9router trả SSE nếu không đặt), chỉ thư viện chuẩn.
+- `triage.py`: dựng prompt, rồi KIỂM TRA mọi thứ model trả (mã tin neo phải có trong cửa sổ, loại lạ thành `other`, confidence 0-1). Không tin model.
+- `prompts/triage_system.md`: quy tắc phân loại, sửa ở đây khi muốn đổi hành vi.
