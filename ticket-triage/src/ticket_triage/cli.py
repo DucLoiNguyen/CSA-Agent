@@ -7,22 +7,34 @@ import sys
 from .cursor import CursorStore
 from .errors import CursorError
 from .history import MAX_WINDOW_LINES, HistoryReader
+from .inbox import scan_inbox
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ticket-triage")
-    parser.add_argument("--history", required=True, help="file lịch sử JSONL của một nhóm")
-    parser.add_argument("--cursor", required=True, help="file cursor JSON")
+    parser.add_argument("--history", help="file lịch sử JSONL của một nhóm (show, advance)")
+    parser.add_argument("--cursor", help="file cursor JSON (show, advance)")
+    parser.add_argument("--history-dir", help="thư mục chứa <nhóm>.jsonl (status)")
+    parser.add_argument("--cursor-dir", help="thư mục chứa <nhóm>.json (status)")
     sub = parser.add_subparsers(dest="command", required=True)
     show = sub.add_parser("show", help="in các tin mới kể từ cursor")
     show.add_argument("--limit", type=int, default=MAX_WINDOW_LINES)
     adv = sub.add_parser("advance", help="dời cursor tới dòng N")
     adv.add_argument("line", type=int)
+    status = sub.add_parser("status", help="liệt kê nhóm còn tin chưa xử lý (im lặng nếu không có)")
+    status.add_argument("--all", action="store_true", help="in cả nhóm không có tin chờ")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "status":
+        if not (args.history_dir and args.cursor_dir):
+            parser.error("status cần --history-dir và --cursor-dir")
+        return _run_status(args)
+    if not (args.history and args.cursor):
+        parser.error(f"{args.command} cần --history và --cursor")
     history = HistoryReader(args.history)
     cursor = CursorStore(args.cursor)
     try:
@@ -39,6 +51,18 @@ def main(argv: list[str] | None = None) -> int:
     except CursorError as exc:
         print(f"LỖI: {exc}", file=sys.stderr)
         return 2
+
+
+def _run_status(args: argparse.Namespace) -> int:
+    try:
+        statuses = scan_inbox(args.history_dir, args.cursor_dir)
+    except CursorError as exc:
+        print(f"LỖI: {exc}", file=sys.stderr)
+        return 2
+    for st in statuses:
+        if st.pending or args.all:
+            print(f"{st.group_id}\tchờ={st.pending}\ttổng={st.total_lines}\tcursor={st.cursor}")
+    return 0
 
 
 if __name__ == "__main__":
