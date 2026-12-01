@@ -1,0 +1,4 @@
+{"message_id":"m1","from_id":"u1","from_name":"Khách A","text":"Anh ơi tạo giúp em tài khoản cho trường X","timestamp":1790000000.0,"type":"chat.text"}
+{"message_id":"m2","from_id":"s1","from_name":"Nhân viên B","text":"Dạ em nhận","timestamp":1790000060.0,"type":"chat.text"}
+{"message_id":"m3","from_id":"u1","from_name":"Khách A","text":"Danh sách đây ạ","timestamp":1790000120.0,"type":"share.file"}
+{"message_id":"m4","from_id":"u2","from_name":"Khách C","text":"Em quên mật khẩu","timestamp":1790000180.0,"type":"chat.text"}
