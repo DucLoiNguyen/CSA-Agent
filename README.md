@@ -1,10 +1,33 @@
 # CSA-Agent: chuyển Zalo-Logs + Hermes sang Ubuntu
 
-Triển khai từng khối, mỗi khối có README riêng:
+Triển khai từng khối, mỗi khối có README riêng. Không commit `.env`, `data/`, token, khoá API.
 
-1. `9router/`: proxy model AI (làm trước)
-2. Hermes (gateway + profile `ticket` + cron): chưa làm
-3. Logger Zalo: chưa làm (khối duy nhất phải cắt chuyển)
-4. Health timer: chưa làm
+## Trạng thái các khối
+| Khối | Nội dung | Trạng thái |
+|---|---|---|
+| 1 | `9router/`: proxy model AI | Xong, chạy trên VM |
+| 2 | Hermes (profile `ticket`, cron `ticket-scan`) | Cài xong, cron đang TẠM DỪNG; chưa bật gateway |
+| 3 | `zalo-logger/`: logger Zalo, SQLite, export-hermes | Xong, đã cutover từ Windows (6 nhóm), chờ tin vào |
+| 4 | Health timer | Chưa làm |
+| 5 | `ticket-triage/`: tin -> ticket | Bước 1-4, chốt chặn `[Cần xem]`, luật file danh sách, đóng/mở lại, CSV: xong |
 
-Không commit `.env`, `data/`, token, khoá API.
+## Kế hoạch hoàn thiện (việc còn lại, theo thứ tự đề xuất)
+1. **Xác nhận dữ liệu thật chảy**: SQLite có tin, `hermes-history/*.jsonl` được tạo, trỏ `ZALO_HISTORY_DIR` của ticket-triage vào đó.
+2. **Chạy thử `propose` (chỉ in)** trên log thật, xem chất lượng ticket; dựng bộ mẫu vàng `tests/golden/` từ các ca thật.
+3. **Luật của code còn thiếu**: lấy danh sách nhân viên CMC từ nhóm nội bộ CSA (`5216811275487163293`); lọc nhân viên Misa (coi "CMC" như "Clex"); luật nhiễu nhóm nội bộ; gom tin cùng người gửi trong ~3 phút; gắn câu chốt/mở lại vào đúng ticket (hiện đóng ticket mới nhất của nhóm).
+4. **Giao việc** (@tag, người trả lời đầu, lịch trực, xoay vòng) và trạng thái/hạn xử lý trong sổ; cần luật bạn chốt và accountId Jira.
+5. **Jira**: đẩy ticket mới (site/project/loại theo bản Windows: `loind.atlassian.net`, `KAN`, Task), chống trùng, chuyển Done/mở lại, công tắc mặc định TẮT; email/token ở file env ngoài repo.
+6. **Thông báo**: chọn kênh (bạn chưa chốt) cho ticket mới, `[Cần xem]`, quá hạn.
+7. **Báo cáo ngày + backup**: xuất Excel hằng ngày (nếu còn cần) và đồng bộ lên SharePoint/OneDrive nhóm nội bộ bằng rclone (hoặc Graph API); bản Windows dùng thư mục OneDrive đồng bộ, Ubuntu cần cách khác.
+8. **MongoDB Atlas** (tùy chọn): thêm lại ghi song song và `sync-mongo` nếu còn cần; đổi mật khẩu Atlas đã lộ trước khi dùng.
+9. **Chờ khách nhắn xong** (~2 phút), flock, gateway Hermes (`hermes gateway install`).
+10. **Health** (khối 4): theo dõi cron Hermes, logger, 9router; báo khi quá ngưỡng.
+11. **Bật cron thật** `ticket-scan` / `ticket-run` sau khi chất lượng ổn; theo dõi token vài ngày.
+12. **Dọn Windows**: xoá bản sao lưu chứa dữ liệu nhạy cảm, gỡ tác vụ Windows khi chắc chắn.
+
+## Câu hỏi còn mở (cần bạn trả lời)
+- Nhận diện nhân viên Misa: theo ID Zalo hay theo tên?
+- Hai nhóm chưa chắc: Quảng Ngãi - CMC AI, Cục Pháp Chế - có tạo ticket không?
+- Luật giao việc, danh sách người nhận và accountId Jira.
+- Kênh thông báo.
+- Có giữ báo cáo Excel hàng ngày và Mongo không; SharePoint nhóm cho đăng nhập bằng tài khoản của bạn qua rclone được không.

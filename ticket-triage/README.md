@@ -16,9 +16,13 @@ PYTHONPATH=src python3 -m ticket_triage.cli --history tests/fixtures/messages.js
 2. [x] Profile `ticket` và cron `--no-agent` của Hermes (`inbox.py`, `scripts/ticket-scan.sh`, `../deploy/install-profile.sh`)
 3. [x] Gọi LLM qua 9router để đề xuất ticket JSON (`llm.py`, `triage.py`, `prompts/`, lệnh `propose`)
 4. [x] Sổ ticket (ledger) và chống trùng theo mã tin neo (`ledger.py`, `pipeline.py`, lệnh `run`, `tickets`)
-5. [ ] Chốt chặn bằng mã khi LLM sai
-6. [ ] Xuất CSV, đẩy Jira
-7. [ ] Khoá flock, bỏ lượt khi khách còn nhắn
+5. [x] Chốt chặn bằng mã khi LLM sai: `[Cần xem]`, thử lại khi JSON hỏng, luật file danh sách, đóng/mở lại (`guards.py`, `rules.py`)
+6. [~] Xuất CSV xong (`exporter.py`); còn: giao việc, trạng thái/hạn xử lý, đẩy Jira
+7. [ ] Lọc Misa và nhiễu nhóm nội bộ (cần danh sách nhân viên từ khối logger)
+8. [ ] Khoá flock, bỏ lượt khi khách còn nhắn
+9. [ ] Thông báo, health, bật cron thật
+
+Kế hoạch tổng và câu hỏi còn mở: xem `../README.md`.
 
 ## Quy ước
 `snake_case` tiếng Anh cho tên; comment và thông báo tiếng Việt; không ghi bí mật vào repo.
