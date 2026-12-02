@@ -1,0 +1,7 @@
+[Unit]
+Description=CSA health check
+
+[Service]
+Type=oneshot
+User=@USER@
+ExecStart=@DIR@/health/health.sh

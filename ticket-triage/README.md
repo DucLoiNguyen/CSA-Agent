@@ -77,3 +77,7 @@ TICKET_ROSTER_FILE=$HOME/.local/state/ticket-triage/roster.json   # tuỳ chọn
 TICKET_QUIET_SECONDS=120                       # bỏ lượt nếu tin cuối là của khách và mới hơn 120 giây
 ```
 `roster.json` (tuỳ chọn): `{"staff_ids": [], "misa_ids": [], "misa_names": ["Misa"]}`. Tin của người Misa bị bỏ qua hẳn.
+
+## Jira (mặc định TẮT)
+Thêm vào `~/.config/ticket-triage.env`: `JIRA_ENABLED=1`, `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT`, tuỳ chọn `JIRA_ISSUE_TYPE`, `JIRA_START` (ISO, chỉ đẩy ticket sau mốc).
+Chạy tay: `scripts/ticket-jira.sh`; chưa bật thì chỉ in "Jira đang TẮT". Chưa gán người xử lý (chờ luật giao việc).

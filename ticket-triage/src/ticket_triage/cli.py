@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     tk = sub.add_parser("tickets", help="liệt kê ticket trong sổ")
     tk.add_argument("--review", action="store_true", help="chỉ ticket [Cần xem] còn mở")
     tk.add_argument("--csv", metavar="FILE", help="xuất toàn bộ ticket ra file CSV (mở được bằng Excel)")
+    sub.add_parser("jira-push", help="đẩy ticket trong sổ lên Jira (cần JIRA_ENABLED=1; mặc định tắt)")
     status = sub.add_parser("status", help="liệt kê nhóm còn tin chưa xử lý (im lặng nếu không có)")
     status.add_argument("--all", action="store_true", help="in cả nhóm không có tin chờ")
     return parser
@@ -56,6 +57,10 @@ def main(argv: list[str] | None = None, client=None) -> int:
         if not (args.history_dir and args.cursor_dir and args.ledger):
             parser.error("run cần --history-dir, --cursor-dir và --ledger")
         return _run_all(args, client)
+    if args.command == "jira-push":
+        if not args.ledger:
+            parser.error("jira-push cần --ledger")
+        return _run_jira(args, client)
     if args.command == "tickets":
         if not args.ledger:
             parser.error("tickets cần --ledger")
@@ -154,6 +159,26 @@ def _run_status(args: argparse.Namespace) -> int:
         if st.pending or args.all:
             print(f"{st.group_id}\tchờ={st.pending}\ttổng={st.total_lines}\tcursor={st.cursor}")
     return 0
+
+
+
+
+def _run_jira(args: argparse.Namespace, api) -> int:
+    from .jira import JiraConfig, JiraError, client_from_env, push_tickets
+
+    try:
+        cfg = JiraConfig.from_env()
+        if not cfg.enabled:
+            print("Jira đang TẮT (đặt JIRA_ENABLED=1 để bật).")
+            return 0
+        rep = push_tickets(TicketLedger(args.ledger), api or client_from_env(), cfg)
+    except (JiraError, LedgerError) as exc:
+        print(f"LỖI: {exc}", file=sys.stderr)
+        return 2
+    print(f"Jira: tạo={len(rep.created)} {' '.join(rep.created)} đóng={len(rep.closed)} mở lại={len(rep.reopened)} lỗi={len(rep.errors)}")
+    for e in rep.errors:
+        print(f"CẢNH BÁO: {e}", file=sys.stderr)
+    return 1 if rep.errors else 0
 
 
 if __name__ == "__main__":
