@@ -27,13 +27,17 @@ fi
 
 # 2. cấu hình + script cho cron (script phải nằm trong scripts/ của profile)
 mkdir -p "$HOME/.config" "$STATE_DIR" "$PROFILE_DIR/scripts"
+if [ ! -f "$HOME/.config/ticket-triage.env" ]; then      # file đã có thì GIỮ NGUYÊN (trong đó có khoá API của bạn)
 cat > "$HOME/.config/ticket-triage.env" <<ENVEOF
 TICKET_TRIAGE_REPO=$REPO
 ZALO_HISTORY_DIR=$HISTORY_DIR
 TICKET_STATE_DIR=$STATE_DIR
 ENVEOF
+else
+  echo "Giữ nguyên ~/.config/ticket-triage.env đã có."
+fi
 chmod 600 "$HOME/.config/ticket-triage.env"
-for s in ticket-scan.sh ticket-run.sh; do install -m 755 "$REPO/ticket-triage/scripts/$s" "$PROFILE_DIR/scripts/$s"; done
+for s in ticket-scan.sh ticket-run.sh ticket-jira.sh; do install -m 755 "$REPO/ticket-triage/scripts/$s" "$PROFILE_DIR/scripts/$s"; done
 
 # 3. cron TẠM DỪNG (lịch giờ Việt Nam, 7-19 giờ thứ Hai-Sáu, mỗi 15 phút)
 # lưu kết quả vào biến rồi mới grep: `grep -q` thoát sớm làm hermes dính SIGPIPE, mà `pipefail` coi đó là lỗi

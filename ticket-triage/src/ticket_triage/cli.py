@@ -107,7 +107,7 @@ def _run_all(args: argparse.Namespace, client) -> int:
     ledger = TicketLedger(args.ledger)
     failed = False
     internal = {x.strip() for x in os.environ.get("TICKET_INTERNAL_GROUPS", "").split(",") if x.strip()}
-    roster = load_roster(args.history_dir, internal, os.environ.get("TICKET_ROSTER_FILE"))
+    roster = load_roster(args.history_dir, internal, os.environ.get("TICKET_ROSTER_FILE") or Path(args.cursor_dir).parent / "roster.json")
     quiet = float(os.environ.get("TICKET_QUIET_SECONDS", "120"))
     # ID Zalo nhân viên (cách nhau dấu phẩy) để không gắn "[Cần xem]" cho tin của họ
     staff_ids = frozenset(x.strip() for x in os.environ.get("TICKET_STAFF_IDS", "").split(",") if x.strip())

@@ -73,7 +73,7 @@ PYTHONPATH=src python3 -m ticket_triage.cli --ledger ~/.hermes/profiles/ticket/z
 Thêm vào `~/.config/ticket-triage.env` (KHÔNG chạy lại `install-profile.sh` vì nó ghi đè file này):
 ```
 TICKET_INTERNAL_GROUPS=5216811275487163293     # nhóm nội bộ CSA: người nhắn trong đó = nhân viên CMC, nhóm này không tạo ticket
-TICKET_ROSTER_FILE=$HOME/.local/state/ticket-triage/roster.json   # tuỳ chọn
+TICKET_ROSTER_FILE=$HOME/.hermes/profiles/ticket/zalo-tickets/roster.json   # tuỳ chọn
 TICKET_QUIET_SECONDS=120                       # bỏ lượt nếu tin cuối là của khách và mới hơn 120 giây
 ```
 `roster.json` (tuỳ chọn): `{"staff_ids": [], "misa_ids": [], "misa_names": ["Misa"]}`. Tin của người Misa bị bỏ qua hẳn.
