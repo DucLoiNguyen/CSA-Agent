@@ -85,4 +85,4 @@ Chạy tay: `scripts/ticket-jira.sh`; chưa bật thì chỉ in "Jira đang TẮ
 ## Giao việc (tùy chọn)
 Trong `roster.json` thêm `"assignees": [{"id": "<ID Zalo>", "name": "...", "jira_account_id": "...", "days": [1,2,3,4,5]}]` và tuỳ chọn `"assign_order"` (mặc định `first_replier`, `schedule`, `round_robin`). Không cấu hình thì ticket không giao ai. Người giao được ghi vào sổ (`assignee_*`), cột CSV và gán trong Jira nếu có `jira_account_id`. @tag chưa hỗ trợ.
 
-Mẫu `roster.json` (hiện giao hết cho Đức Lợi Nguyễn): `roster.example.json`. Chép thành `$TICKET_ROSTER_FILE` và sửa; `jira_account_id` để trống thì chưa gán trong Jira.
+Mẫu `roster.json` (hiện để trống người nhận việc, ticket chưa giao ai): `roster.example.json`. Chép thành `$TICKET_ROSTER_FILE` và sửa; `jira_account_id` để trống thì chưa gán trong Jira.
