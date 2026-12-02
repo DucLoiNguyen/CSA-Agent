@@ -16,6 +16,7 @@ from .errors import LedgerError
 from .models import TicketDraft
 
 STATUS_OPEN = "open"
+STATUS_RESOLVED = "resolved"
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,14 @@ class TicketLedger:
         }
         self._append(record)
         return AddResult(record, None)
+
+    def set_status(self, key: str, status: str, now: datetime | None = None) -> None:
+        self._append({"key": key, "status": status, "updated_at": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")})
+
+    def latest_for_group(self, group_id: str) -> dict[str, Any] | None:
+        """Ticket mới nhất (theo thứ tự tạo) của nhóm; None nếu chưa có."""
+        mine = [t for t in self.tickets() if t.get("group_id") == group_id]
+        return mine[-1] if mine else None
 
     def _append(self, record: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

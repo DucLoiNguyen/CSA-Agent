@@ -13,8 +13,9 @@ from .cursor import CursorStore
 from .history import MAX_WINDOW_LINES, HistoryReader
 from .errors import LlmError
 from .guards import review_drafts
-from .ledger import TicketLedger
+from .ledger import STATUS_OPEN, STATUS_RESOLVED, TicketLedger
 from .llm import ChatClient
+from .rules import classify_followup, file_ticket_drafts
 from .triage import propose_tickets
 
 
@@ -47,14 +48,18 @@ def process_group(
     end_line = min(history.total_lines(), start + limit)
     if end_line <= start:
         return result
+    rule_drafts = file_ticket_drafts(window, staff_ids)          # việc rõ ràng: code làm, khỏi hỏi model
+    ruled = {d.anchor_message_id for d in rule_drafts}
+    rest = [(n, m) for n, m in window if str(m.get("message_id", "")) not in ruled]
     try:
-        drafts, result.warnings = propose_tickets(window, client)
+        drafts, result.warnings = propose_tickets(rest, client)
     except LlmError as exc:  # trả lời hỏng (không phải lỗi mạng): thử lại 1 lần rồi mới bỏ cuộc
         result.warnings.append(f"model lần 1 lỗi ({exc}), thử lại")
-        drafts, more = propose_tickets(window, client)
+        drafts, more = propose_tickets(rest, client)
         result.warnings += more
+    drafts = rule_drafts + drafts
     covered = {m for d in drafts for m in d.source_message_ids}
-    extra = review_drafts(window, covered, staff_ids)
+    extra = review_drafts(rest, covered, staff_ids)
     if extra:
         result.warnings.append(f"{len(extra)} tin giống yêu cầu mà model bỏ sót, tạo ticket [Cần xem]")
     drafts = drafts + extra
@@ -67,6 +72,24 @@ def process_group(
             result.created.append(added.ticket["key"])
         else:
             result.duplicates.append(f"{draft.anchor_message_id} -> {added.duplicate_of}")
+    _apply_followups(window, ledger, group_id, staff_ids, result, now)
     cursor.advance(end_line, history.total_lines())
     result.advanced_to = end_line
     return result
+
+
+def _apply_followups(window, ledger, group_id, staff_ids, result, now) -> None:
+    """Khách chốt "xong rồi" -> đóng ticket mới nhất của nhóm; khách báo "vẫn lỗi" -> mở lại."""
+    for _, msg in window:
+        if str(msg.get("from_id", "")) in staff_ids:
+            continue
+        kind = classify_followup(msg)
+        latest = ledger.latest_for_group(group_id) if kind else None
+        if not latest:
+            continue
+        if kind == "close" and latest.get("status") == STATUS_OPEN and latest.get("anchor_message_id") != msg.get("message_id"):
+            ledger.set_status(latest["key"], STATUS_RESOLVED, now)
+            result.warnings.append(f"đóng {latest['key']} theo tin {msg.get('message_id')}")
+        elif kind == "reopen" and latest.get("status") == STATUS_RESOLVED:
+            ledger.set_status(latest["key"], STATUS_OPEN, now)
+            result.warnings.append(f"mở lại {latest['key']} theo tin {msg.get('message_id')}")

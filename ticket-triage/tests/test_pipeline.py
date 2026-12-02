@@ -169,3 +169,31 @@ class GuardTest(unittest.TestCase):
         c = Flaky(T1)
         process_group(*self.args, c)
         self.assertEqual(c.calls, 2)
+
+
+class RulesPipelineTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        d = Path(self._tmp.name)
+        self.hist, self.ledger = d / "g.jsonl", TicketLedger(d / "l.jsonl")
+        self.args = ("g", self.hist, d / "c.json", self.ledger)
+
+    def write(self, *msgs):
+        self.hist.write_text("".join(json.dumps(m, ensure_ascii=False) + "\n" for m in msgs), encoding="utf-8")
+
+    def test_file_ds_do_code_tao_khong_can_model(self):
+        self.write({"message_id": "f1", "from_id": "u1", "from_name": "K", "text": "Danh sách THPT A.xlsx", "type": "share.file"})
+        client = FakeClient()
+        process_group(*self.args, client)
+        self.assertEqual([t["title"] for t in self.ledger.tickets()], ["[THPT A] Tạo tài khoản: Danh sách THPT A.xlsx"])
+
+    def test_khach_chot_thi_dong_ticket_roi_mo_lai(self):
+        base = {"from_id": "u1", "from_name": "K", "type": "chat.text"}
+        self.write({**base, "message_id": "a", "text": "Em quên mật khẩu"}, {**base, "message_id": "b", "text": "Đã xong rồi cảm ơn"})
+        process_group(*self.args, FakeClient({"title": "MK", "request_type": "reset_password", "anchor_message_id": "a"}))
+        self.assertEqual(self.ledger.tickets()[0]["status"], "resolved")
+        with open(self.hist, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({**base, "message_id": "c", "text": "Em vẫn lỗi"}) + "\n")
+        process_group(*self.args, FakeClient())
+        self.assertEqual(self.ledger.tickets()[0]["status"], "open")
