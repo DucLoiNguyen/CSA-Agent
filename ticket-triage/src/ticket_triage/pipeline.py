@@ -11,6 +11,8 @@ from pathlib import Path
 
 from .cursor import CursorStore
 from .history import MAX_WINDOW_LINES, HistoryReader
+from .errors import LlmError
+from .guards import review_drafts
 from .ledger import TicketLedger
 from .llm import ChatClient
 from .triage import propose_tickets
@@ -34,6 +36,7 @@ def process_group(
     limit: int = MAX_WINDOW_LINES,
     dry_run: bool = False,
     now: datetime | None = None,
+    staff_ids: frozenset[str] = frozenset(),
 ) -> GroupResult:
     """Xử lý tối đa `limit` dòng mới của một nhóm. Lỗi model (LlmError) lan lên, cursor không đổi."""
     history, cursor = HistoryReader(history_file), CursorStore(cursor_file)
@@ -44,7 +47,17 @@ def process_group(
     end_line = min(history.total_lines(), start + limit)
     if end_line <= start:
         return result
-    drafts, result.warnings = propose_tickets(window, client)
+    try:
+        drafts, result.warnings = propose_tickets(window, client)
+    except LlmError as exc:  # trả lời hỏng (không phải lỗi mạng): thử lại 1 lần rồi mới bỏ cuộc
+        result.warnings.append(f"model lần 1 lỗi ({exc}), thử lại")
+        drafts, more = propose_tickets(window, client)
+        result.warnings += more
+    covered = {m for d in drafts for m in d.source_message_ids}
+    extra = review_drafts(window, covered, staff_ids)
+    if extra:
+        result.warnings.append(f"{len(extra)} tin giống yêu cầu mà model bỏ sót, tạo ticket [Cần xem]")
+    drafts = drafts + extra
     if dry_run:
         result.created = [f"(thử) {d.title}" for d in drafts]
         return result

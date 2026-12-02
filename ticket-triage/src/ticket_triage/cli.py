@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from .cursor import CursorStore
@@ -95,6 +96,8 @@ def _run_all(args: argparse.Namespace, client) -> int:
         return 2
     ledger = TicketLedger(args.ledger)
     failed = False
+    # ID Zalo nhân viên (cách nhau dấu phẩy) để không gắn "[Cần xem]" cho tin của họ
+    staff_ids = frozenset(x.strip() for x in os.environ.get("TICKET_STAFF_IDS", "").split(",") if x.strip())
     for st in statuses:
         try:
             res = process_group(
@@ -102,6 +105,7 @@ def _run_all(args: argparse.Namespace, client) -> int:
                 Path(args.history_dir) / f"{st.group_id}.jsonl",
                 Path(args.cursor_dir) / f"{st.group_id}.json",
                 ledger, client, args.limit, args.dry_run,
+                staff_ids=staff_ids,
             )
         except (CursorError, LlmError, LedgerError) as exc:
             print(f"LỖI nhóm {st.group_id}: {exc} (cursor giữ nguyên)", file=sys.stderr)

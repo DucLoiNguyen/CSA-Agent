@@ -107,11 +107,11 @@ class ProcessGroupTest(unittest.TestCase):
         self.assertFalse(self.cursor.exists())
 
     def test_xu_ly_lai_cung_cua_so_khong_tao_ticket_lap(self):
-        self.run_group(FakeClient(T1))
+        self.run_group(FakeClient(T1, T2))
         self.cursor.unlink()            # giả lập máy tắt trước khi kịp dời cursor
-        res = self.run_group(FakeClient(T1))
-        self.assertEqual((res.created, len(res.duplicates)), ([], 1))
-        self.assertEqual(len(self.ledger.tickets()), 1)
+        res = self.run_group(FakeClient(T1, T2))
+        self.assertEqual((res.created, len(res.duplicates)), ([], 2))
+        self.assertEqual(len(self.ledger.tickets()), 2)
 
     def test_gioi_han_cua_so_dung_giua_chung(self):
         res = self.run_group(FakeClient(), limit=2)
@@ -135,3 +135,37 @@ class ProcessGroupTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuardTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        d = Path(self._tmp.name)
+        shutil.copy(FIXTURE, d / "g.jsonl")
+        self.args = ("g", d / "g.jsonl", d / "c.json", TicketLedger(d / "l.jsonl"))
+
+    def test_model_tra_rong_van_co_ticket_can_xem(self):
+        res = process_group(*self.args, FakeClient())
+        titles = [t["title"] for t in self.args[3].tickets()]
+        self.assertTrue(titles and all(t.startswith("[Cần xem]") for t in titles))
+        self.assertEqual(res.advanced_to, 4)
+
+    def test_tin_cua_nhan_vien_khong_bi_gan_can_xem(self):
+        process_group(*self.args, FakeClient(), staff_ids=frozenset({"u1", "u2", "s1"}))
+        self.assertEqual(self.args[3].tickets(), [])
+
+    def test_tin_da_duoc_phu_thi_khong_them(self):
+        process_group(*self.args, FakeClient(T1, T2))
+        self.assertTrue(all(not t["title"].startswith("[Cần xem]") for t in self.args[3].tickets()))
+
+    def test_loi_json_thu_lai_mot_lan(self):
+        class Flaky(FakeClient):
+            def complete(self, s, u):
+                if self.calls == 0:
+                    self.calls += 1
+                    return "không phải json"
+                return super().complete(s, u)
+        c = Flaky(T1)
+        process_group(*self.args, c)
+        self.assertEqual(c.calls, 2)
