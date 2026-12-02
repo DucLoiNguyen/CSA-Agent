@@ -2,14 +2,14 @@
 
 Triển khai từng khối, mỗi khối có README riêng. Không commit `.env`, `data/`, token, khoá API.
 
-## Trạng thái các khối
+## Trạng thái các khối (02/12/2026)
 | Khối | Nội dung | Trạng thái |
 |---|---|---|
-| 1 | `9router/`: proxy model AI | Xong, chạy trên VM |
-| 2 | Hermes (profile `ticket`, cron `ticket-scan`) | Cài xong, cron đang TẠM DỪNG; chưa bật gateway |
-| 3 | `zalo-logger/`: logger Zalo, SQLite, export-hermes, báo cáo Excel ngày, MongoDB (tuỳ chọn) | Xong, đã cutover từ Windows (6 nhóm), chờ tin vào |
-| 4 | Health timer | Chưa làm |
-| 5 | `ticket-triage/`: tin -> ticket | Bước 1-4, chốt chặn `[Cần xem]`, luật file danh sách, đóng/mở lại, CSV: xong |
+| 1 | `9router/`: proxy model AI | Chạy trên VM |
+| 2 | Hermes: gateway host + profile `ticket` + cron `ticket-run`, `ticket-jira` | Gateway chạy, `ticket-run` ĐANG BẬT, `ticket-jira` bật nhưng Jira TẮT |
+| 3 | `zalo-logger/`: logger, SQLite, export-hermes, báo cáo Excel ngày, MongoDB (tuỳ chọn) | Chạy trên VM (đã cutover từ Windows, 6 nhóm); Mongo và rclone chưa cấu hình |
+| 4 | `health/`: health.sh + timer | Có mã; timer chưa cài |
+| 5 | `ticket-triage/`: tin -> ticket, giao việc, Jira, CSV | Chạy thật; giao việc để trống; Jira tắt |
 
 ## Kế hoạch hoàn thiện (việc còn lại, theo thứ tự đề xuất)
 1. **Xác nhận dữ liệu thật chảy**: SQLite có tin, `hermes-history/*.jsonl` được tạo, trỏ `ZALO_HISTORY_DIR` của ticket-triage vào đó.
