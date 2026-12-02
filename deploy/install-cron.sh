@@ -33,7 +33,7 @@ make_job ticket-jira "7,37 7-19 * * 1-5" ticket-jira.sh
 cat <<MSG
 
 Xong (các cron đang TẠM DỪNG). Để chạy tự động:
-  1. Cài gateway (lịch cron chỉ chạy khi gateway chạy):  hermes -p $PROFILE gateway install   (rồi theo hướng dẫn của lệnh)
+  1. Cài gateway của host (mỗi máy chỉ 1 gateway, từ profile MẶC ĐỊNH, nó phục vụ cả profile $PROFILE):  hermes gateway install
   2. Test tay trước:  $PROFILE_DIR/scripts/ticket-run.sh --dry-run
   3. Bật:  hermes -p $PROFILE cron resume <id>   (xem id bằng: hermes -p $PROFILE cron list)
   Jira: chỉ khi sẵn sàng, đặt JIRA_ENABLED=1 và các biến JIRA_* trong $ENV_FILE rồi resume cron ticket-jira.
