@@ -63,3 +63,10 @@ class JiraTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StartTest(unittest.TestCase):
+    def test_moc_khong_mui_gio_van_so_sanh_duoc(self):
+        with mock.patch.dict(os.environ, {"JIRA_START": "2026-12-02T16:30:00", "JIRA_ENABLED": "1", "JIRA_PROJECT": "KAN"}):
+            cfg = JiraConfig.from_env()
+        self.assertIsNotNone(cfg.start.tzinfo)

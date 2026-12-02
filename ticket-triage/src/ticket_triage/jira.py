@@ -15,7 +15,7 @@ import os
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
 from .errors import TicketTriageError
@@ -55,6 +55,11 @@ class JiraClient:
             raise JiraError(f"Không gọi được Jira: {exc}") from exc
 
 
+def _aware(value: datetime) -> datetime:
+    """Mốc không ghi múi giờ thì coi là giờ Việt Nam (+07:00) để so sánh được với created_at (UTC)."""
+    return value if value.tzinfo else value.replace(tzinfo=timezone(timedelta(hours=7)))
+
+
 @dataclass(frozen=True)
 class JiraConfig:
     enabled: bool
@@ -69,7 +74,7 @@ class JiraConfig:
             enabled=os.environ.get("JIRA_ENABLED", "").strip() in ("1", "true", "yes", "on"),
             project=os.environ.get("JIRA_PROJECT", "").strip(),
             issue_type=os.environ.get("JIRA_ISSUE_TYPE", "Task").strip() or "Task",
-            start=datetime.fromisoformat(start) if start else None,
+            start=_aware(datetime.fromisoformat(start)) if start else None,
         )
 
 
