@@ -1,0 +1,9 @@
+{
+  "timezone": "Asia/Ho_Chi_Minh",
+  "groups": [
+    "Tên nhóm Zalo A (hoặc ID nhóm)",
+    "Tên nhóm Zalo B"
+  ],
+  "downloadMedia": true,
+  "mediaMaxMB": 100
+}

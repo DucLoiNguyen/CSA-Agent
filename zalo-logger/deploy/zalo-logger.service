@@ -1,0 +1,15 @@
+[Unit]
+Description=Zalo logger (nghe tin nhóm Zalo, ghi SQLite)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/bin/bash -lc 'source @HOME@/.nvm/nvm.sh; exec node src/start.js'
+# Watchdog trong start.js thoát mã 1 khi mất kết nối quá 2 phút: systemd chạy lại.
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

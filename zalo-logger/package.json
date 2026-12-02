@@ -1,0 +1,19 @@
+{
+  "name": "zalo-logger",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Log tin nhắn các nhóm Zalo (tài khoản phụ) vào SQLite và xuất JSONL cho ticket-triage (bản Ubuntu)",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "login": "node src/login.js",
+    "groups": "node src/groups.js",
+    "start": "node src/start.js",
+    "export-hermes": "node src/exportHermes.js",
+    "selftest": "node test/selftest.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.0.3",
+    "zca-js": "^2.2.0"
+  }
+}

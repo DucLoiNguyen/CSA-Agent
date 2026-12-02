@@ -1,0 +1,8 @@
+[Unit]
+Description=Zalo export-hermes (SQLite -> JSONL theo nhóm cho ticket-triage)
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/bin/bash -lc 'source @HOME@/.nvm/nvm.sh; exec node src/exportHermes.js --quiet'
