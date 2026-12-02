@@ -36,3 +36,22 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExportCsvTest(unittest.TestCase):
+    def test_csv_va_loc_can_xem(self):
+        import tempfile
+        from ticket_triage.ledger import TicketLedger
+        from ticket_triage.models import TicketDraft
+        with tempfile.TemporaryDirectory() as d:
+            led = TicketLedger(Path(d) / "l.jsonl")
+            led.add("g", TicketDraft("[Cần xem] K: x", "other", "a", ("a",)))
+            led.add("g", TicketDraft("Bình thường", "other", "b", ("b",)))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main(["--ledger", str(led.path), "tickets", "--review"])
+                main(["--ledger", str(led.path), "tickets", "--csv", str(Path(d) / "o.csv")])
+            lines = out.getvalue().splitlines()
+            self.assertEqual(len([l for l in lines if l.startswith("T-")]), 1)
+            raw = (Path(d) / "o.csv").read_bytes()
+            self.assertTrue(raw.startswith(b"\xef\xbb\xbf") and b"B\xc3\xacnh" in raw)

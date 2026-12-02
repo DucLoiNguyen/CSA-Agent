@@ -9,6 +9,8 @@ import sys
 from .cursor import CursorStore
 from .errors import CursorError, LedgerError, LlmError
 from .history import MAX_WINDOW_LINES, HistoryReader
+from .exporter import export_csv
+from .guards import REVIEW_PREFIX
 from .inbox import scan_inbox
 from .ledger import TicketLedger
 from .pipeline import process_group
@@ -33,7 +35,9 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="xử lý mọi nhóm còn tin: model đề xuất -> ghi sổ -> dời cursor")
     run.add_argument("--limit", type=int, default=MAX_WINDOW_LINES)
     run.add_argument("--dry-run", action="store_true", help="gọi model nhưng không ghi sổ, không dời cursor")
-    sub.add_parser("tickets", help="liệt kê ticket trong sổ")
+    tk = sub.add_parser("tickets", help="liệt kê ticket trong sổ")
+    tk.add_argument("--review", action="store_true", help="chỉ ticket [Cần xem] còn mở")
+    tk.add_argument("--csv", metavar="FILE", help="xuất toàn bộ ticket ra file CSV (mở được bằng Excel)")
     status = sub.add_parser("status", help="liệt kê nhóm còn tin chưa xử lý (im lặng nếu không có)")
     status.add_argument("--all", action="store_true", help="in cả nhóm không có tin chờ")
     return parser
@@ -119,7 +123,14 @@ def _run_all(args: argparse.Namespace, client) -> int:
 
 def _run_tickets(args: argparse.Namespace) -> int:
     try:
-        for t in TicketLedger(args.ledger).tickets():
+        tickets = TicketLedger(args.ledger).tickets()
+        if args.csv:
+            export_csv(tickets, args.csv)
+            print(f"Đã xuất {len(tickets)} ticket ra {args.csv}")
+            return 0
+        if args.review:
+            tickets = [t for t in tickets if t["title"].startswith(REVIEW_PREFIX) and t["status"] == "open"]
+        for t in tickets:
             print(f"{t['key']}\t{t['status']}\t{t['group_id']}\t{t['request_type']}\t{t['title']}")
     except LedgerError as exc:
         print(f"LỖI: {exc}", file=sys.stderr)
