@@ -17,7 +17,7 @@ PYTHONPATH=src python3 -m ticket_triage.cli --history tests/fixtures/messages.js
 3. [x] Gọi LLM qua 9router để đề xuất ticket JSON (`llm.py`, `triage.py`, `prompts/`, lệnh `propose`)
 4. [x] Sổ ticket (ledger) và chống trùng theo mã tin neo (`ledger.py`, `pipeline.py`, lệnh `run`, `tickets`)
 5. [x] Chốt chặn bằng mã khi LLM sai: `[Cần xem]`, thử lại khi JSON hỏng, luật file danh sách, đóng/mở lại (`guards.py`, `rules.py`)
-6. [~] Xuất CSV xong (`exporter.py`); còn: giao việc, trạng thái/hạn xử lý, đẩy Jira
+6. [x] Xuất CSV (`exporter.py`), giao việc (`assign.py`), đẩy Jira (`jira.py`, mặc định tắt)
 7. [x] Danh sách nhân viên từ nhóm nội bộ, lọc Misa theo ID/tên (`roster.py`); chờ khách nhắn xong (`TICKET_QUIET_SECONDS`)
 8. [x] Khoá flock (`ticket-run.sh`)
 9. [ ] Thông báo, health, bật cron thật
@@ -81,3 +81,6 @@ TICKET_QUIET_SECONDS=120                       # bỏ lượt nếu tin cuối l
 ## Jira (mặc định TẮT)
 Thêm vào `~/.config/ticket-triage.env`: `JIRA_ENABLED=1`, `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT`, tuỳ chọn `JIRA_ISSUE_TYPE`, `JIRA_START` (ISO, chỉ đẩy ticket sau mốc).
 Chạy tay: `scripts/ticket-jira.sh`; chưa bật thì chỉ in "Jira đang TẮT". Chưa gán người xử lý (chờ luật giao việc).
+
+## Giao việc (tùy chọn)
+Trong `roster.json` thêm `"assignees": [{"id": "<ID Zalo>", "name": "...", "jira_account_id": "...", "days": [1,2,3,4,5]}]` và tuỳ chọn `"assign_order"` (mặc định `first_replier`, `schedule`, `round_robin`). Không cấu hình thì ticket không giao ai. Người giao được ghi vào sổ (`assignee_*`), cột CSV và gán trong Jira nếu có `jira_account_id`. @tag chưa hỗ trợ.

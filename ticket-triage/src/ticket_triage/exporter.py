@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-COLUMNS = ("key", "status", "created_at", "group_id", "unit", "request_type", "title", "customer_name", "summary", "anchor_message_id", "confidence")
+COLUMNS = ("key", "status", "created_at", "group_id", "unit", "request_type", "title", "customer_name", "assignee_name", "summary", "anchor_message_id", "confidence")
 
 
 def export_csv(tickets: list[dict[str, Any]], path: str | os.PathLike[str]) -> None:

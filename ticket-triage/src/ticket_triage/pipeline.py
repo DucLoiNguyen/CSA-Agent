@@ -13,6 +13,7 @@ from .cursor import CursorStore
 from .history import MAX_WINDOW_LINES, HistoryReader
 from .errors import LlmError
 from .guards import review_drafts
+from .assign import open_counts_of
 from .ledger import STATUS_OPEN, STATUS_RESOLVED, TicketLedger
 from .llm import ChatClient
 from .roster import Roster
@@ -90,6 +91,10 @@ def process_group(
         added = ledger.add(group_id, draft, now)
         if added.ticket:
             result.created.append(added.ticket["key"])
+            if roster and roster.assigner.assignees:
+                who = roster.assigner.choose(draft.anchor_message_id, window, open_counts_of(ledger.tickets()), now or datetime.now())
+                if who:
+                    ledger._append({"key": added.ticket["key"], "assignee_id": who.id, "assignee_name": who.name, "assignee_jira": who.jira_account_id})
         else:
             result.duplicates.append(f"{draft.anchor_message_id} -> {added.duplicate_of}")
     _apply_followups(window, ledger, group_id, staff_ids, result, now)

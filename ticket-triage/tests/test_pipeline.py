@@ -218,3 +218,13 @@ class RosterPipelineTest(RulesPipelineTest):
         self.assertEqual((r.skipped != "", r.advanced_to, self.ledger.tickets()), (True, None, []))
         r = process_group(*self.args, FakeClient(), quiet_seconds=120, now_ts=1200.0)
         self.assertEqual(r.advanced_to, 1)
+
+
+class AssignPipelineTest(RulesPipelineTest):
+    def test_ticket_moi_duoc_giao_theo_xoay_vong(self):
+        from ticket_triage.assign import Assigner
+        from ticket_triage.roster import Roster
+        self.write({"message_id": "a", "from_id": "u", "from_name": "K", "text": "Em quên mật khẩu", "type": "chat.text"})
+        roster = Roster(assigner=Assigner.from_config({"assignees": [{"id": "s1", "name": "S1"}], "assign_order": ["round_robin"]}))
+        process_group(*self.args, FakeClient({"title": "MK", "request_type": "reset_password", "anchor_message_id": "a"}), roster=roster)
+        self.assertEqual(self.ledger.tickets()[0]["assignee_id"], "s1")

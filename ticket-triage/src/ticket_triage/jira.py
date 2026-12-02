@@ -140,6 +140,8 @@ def push_tickets(ledger: TicketLedger, api: JiraApi, cfg: JiraConfig, limit: int
                     rep.errors.append(f"{t['key']}: Jira trả {code}")
                     continue
                 issue = res["key"]
+                if t.get("assignee_jira"):
+                    api.call("PUT", f"/rest/api/3/issue/{issue}/assignee", {"accountId": t["assignee_jira"]})
                 ledger._append({"key": t["key"], "jira_key": issue, "jira_status": "open"})   # ghi ngay để không tạo trùng
                 rep.created.append(f"{t['key']}->{issue}")
                 made += 1
