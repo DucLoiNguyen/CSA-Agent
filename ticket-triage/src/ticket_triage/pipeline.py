@@ -5,6 +5,7 @@ lại cùng cửa sổ, và chống trùng của sổ ngăn tạo ticket lặp (
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -44,6 +45,7 @@ def process_group(
     roster: Roster | None = None,
     quiet_seconds: float = 0,
     now_ts: float | None = None,
+    max_wait_seconds: float = 900,
 ) -> GroupResult:
     """Xử lý tối đa `limit` dòng mới của một nhóm. Lỗi model (LlmError) lan lên, cursor không đổi."""
     history, cursor = HistoryReader(history_file), CursorStore(cursor_file)
@@ -66,7 +68,10 @@ def process_group(
     if quiet_seconds and end_line >= history.total_lines() and window:
         last = window[-1][1]
         ts = float(last.get("timestamp") or 0)
-        if str(last.get("from_id", "")) not in staff_ids and ts and (now_ts if now_ts is not None else __import__("time").time()) - ts < quiet_seconds:
+        now_s = now_ts if now_ts is not None else time.time()
+        oldest = float(window[0][1].get("timestamp") or now_s)
+        # chờ khách nhắn xong, nhưng nhóm đông chat liên tục không được chờ mãi: tin chờ quá max_wait thì xử lý luôn
+        if str(last.get("from_id", "")) not in staff_ids and ts and now_s - ts < quiet_seconds and now_s - oldest < max_wait_seconds:
             result.skipped = f"khách còn đang nhắn (<{int(quiet_seconds)}s)"
             return result
     rule_drafts = file_ticket_drafts(window, staff_ids)          # việc rõ ràng: code làm, khỏi hỏi model

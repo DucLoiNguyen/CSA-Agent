@@ -228,3 +228,11 @@ class AssignPipelineTest(RulesPipelineTest):
         roster = Roster(assigner=Assigner.from_config({"assignees": [{"id": "s1", "name": "S1"}], "assign_order": ["round_robin"]}))
         process_group(*self.args, FakeClient({"title": "MK", "request_type": "reset_password", "anchor_message_id": "a"}), roster=roster)
         self.assertEqual(self.ledger.tickets()[0]["assignee_id"], "s1")
+
+
+class QuietCapTest(RulesPipelineTest):
+    def test_chat_lien_tuc_qua_15_phut_thi_van_xu_ly(self):
+        base = {"from_id": "u1", "from_name": "K", "type": "chat.text"}
+        self.write({**base, "message_id": "a", "text": "Em quên mật khẩu", "timestamp": 1000.0}, {**base, "message_id": "b", "text": "alo", "timestamp": 1990.0})
+        r = process_group(*self.args, FakeClient(), quiet_seconds=120, now_ts=2000.0)
+        self.assertEqual(r.advanced_to, 2)
