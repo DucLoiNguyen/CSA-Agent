@@ -15,6 +15,7 @@ from .errors import LlmError
 from .guards import review_drafts
 from .ledger import STATUS_OPEN, STATUS_RESOLVED, TicketLedger
 from .llm import ChatClient
+from .roster import Roster
 from .rules import classify_followup, file_ticket_drafts
 from .triage import propose_tickets
 
@@ -25,6 +26,7 @@ class GroupResult:
     created: list[str] = field(default_factory=list)          # key ticket mới
     duplicates: list[str] = field(default_factory=list)       # "tin neo -> key ticket cũ"
     warnings: list[str] = field(default_factory=list)
+    skipped: str = ""                                          # lý do bỏ lượt (cursor giữ nguyên)
     advanced_to: int | None = None                            # None = không dời (dry-run hoặc không có tin)
 
 
@@ -38,6 +40,9 @@ def process_group(
     dry_run: bool = False,
     now: datetime | None = None,
     staff_ids: frozenset[str] = frozenset(),
+    roster: Roster | None = None,
+    quiet_seconds: float = 0,
+    now_ts: float | None = None,
 ) -> GroupResult:
     """Xử lý tối đa `limit` dòng mới của một nhóm. Lỗi model (LlmError) lan lên, cursor không đổi."""
     history, cursor = HistoryReader(history_file), CursorStore(cursor_file)
@@ -48,6 +53,21 @@ def process_group(
     end_line = min(history.total_lines(), start + limit)
     if end_line <= start:
         return result
+    if roster:
+        staff_ids = staff_ids | roster.staff_ids
+        if group_id in roster.internal_groups:   # nhóm nội bộ chỉ dùng để lấy danh sách nhân viên, không tạo ticket
+            result.skipped = "nhóm nội bộ"
+            if not dry_run:
+                cursor.advance(end_line, history.total_lines())
+                result.advanced_to = end_line
+            return result
+        window = [(n, m) for n, m in window if not roster.is_misa(m)]   # tin của Misa: bỏ qua hẳn
+    if quiet_seconds and end_line >= history.total_lines() and window:
+        last = window[-1][1]
+        ts = float(last.get("timestamp") or 0)
+        if str(last.get("from_id", "")) not in staff_ids and ts and (now_ts if now_ts is not None else __import__("time").time()) - ts < quiet_seconds:
+            result.skipped = f"khách còn đang nhắn (<{int(quiet_seconds)}s)"
+            return result
     rule_drafts = file_ticket_drafts(window, staff_ids)          # việc rõ ràng: code làm, khỏi hỏi model
     ruled = {d.anchor_message_id for d in rule_drafts}
     rest = [(n, m) for n, m in window if str(m.get("message_id", "")) not in ruled]

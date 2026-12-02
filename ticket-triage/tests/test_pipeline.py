@@ -197,3 +197,24 @@ class RulesPipelineTest(unittest.TestCase):
             fh.write(json.dumps({**base, "message_id": "c", "text": "Em vẫn lỗi"}) + "\n")
         process_group(*self.args, FakeClient())
         self.assertEqual(self.ledger.tickets()[0]["status"], "open")
+
+
+class RosterPipelineTest(RulesPipelineTest):
+    def test_nhom_noi_bo_khong_tao_ticket_nhung_cursor_di_qua(self):
+        from ticket_triage.roster import Roster
+        self.write({"message_id": "a", "from_id": "s1", "from_name": "NV", "text": "Tạo tài khoản cho trường X", "type": "chat.text"})
+        res = process_group(*self.args, FakeClient(), roster=Roster(internal_groups=frozenset({"g"})))
+        self.assertEqual((self.ledger.tickets(), res.skipped, res.advanced_to), ([], "nhóm nội bộ", 1))
+
+    def test_tin_misa_bi_bo_qua(self):
+        from ticket_triage.roster import Roster
+        self.write({"message_id": "a", "from_id": "m1", "from_name": "Trợ lý Misa", "text": "Quên mật khẩu thì bấm vào đây", "type": "chat.text"})
+        process_group(*self.args, FakeClient(), roster=Roster(misa_names=("misa",)))
+        self.assertEqual(self.ledger.tickets(), [])
+
+    def test_cho_khach_nhan_xong(self):
+        self.write({"message_id": "a", "from_id": "u1", "from_name": "K", "text": "Em quên mật khẩu", "type": "chat.text", "timestamp": 1000.0})
+        r = process_group(*self.args, FakeClient(), quiet_seconds=120, now_ts=1030.0)
+        self.assertEqual((r.skipped != "", r.advanced_to, self.ledger.tickets()), (True, None, []))
+        r = process_group(*self.args, FakeClient(), quiet_seconds=120, now_ts=1200.0)
+        self.assertEqual(r.advanced_to, 1)

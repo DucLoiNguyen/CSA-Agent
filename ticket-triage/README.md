@@ -18,8 +18,8 @@ PYTHONPATH=src python3 -m ticket_triage.cli --history tests/fixtures/messages.js
 4. [x] Sổ ticket (ledger) và chống trùng theo mã tin neo (`ledger.py`, `pipeline.py`, lệnh `run`, `tickets`)
 5. [x] Chốt chặn bằng mã khi LLM sai: `[Cần xem]`, thử lại khi JSON hỏng, luật file danh sách, đóng/mở lại (`guards.py`, `rules.py`)
 6. [~] Xuất CSV xong (`exporter.py`); còn: giao việc, trạng thái/hạn xử lý, đẩy Jira
-7. [ ] Lọc Misa và nhiễu nhóm nội bộ (cần danh sách nhân viên từ khối logger)
-8. [ ] Khoá flock, bỏ lượt khi khách còn nhắn
+7. [x] Danh sách nhân viên từ nhóm nội bộ, lọc Misa theo ID/tên (`roster.py`); chờ khách nhắn xong (`TICKET_QUIET_SECONDS`)
+8. [x] Khoá flock (`ticket-run.sh`)
 9. [ ] Thông báo, health, bật cron thật
 
 Kế hoạch tổng và câu hỏi còn mở: xem `../README.md`.
@@ -68,3 +68,12 @@ PYTHONPATH=src python3 -m ticket_triage.cli --ledger ~/.hermes/profiles/ticket/z
 - `ledger.py`: sổ JSONL chỉ nối thêm, dòng sau đè dòng trước cùng `key`; chống trùng nếu tin neo/tin nguồn đã được ticket cũ cùng nhóm phủ.
 - `pipeline.py`: **thứ tự cố định** model -> ghi sổ (fsync) -> dời cursor. Máy tắt giữa chừng thì lần sau xử lý lại cùng cửa sổ, chống trùng ngăn ticket lặp. Lỗi model thì không ghi gì, không dời cursor.
 - Rủi ro đã biết (xử lý ở bước 5): model có thể trả `{"tickets": []}` dù có yêu cầu rõ; hiện cursor vẫn dời nên yêu cầu đó bị bỏ sót.
+
+## Danh sách nhân viên, Misa, chờ khách nhắn xong
+Thêm vào `~/.config/ticket-triage.env` (KHÔNG chạy lại `install-profile.sh` vì nó ghi đè file này):
+```
+TICKET_INTERNAL_GROUPS=5216811275487163293     # nhóm nội bộ CSA: người nhắn trong đó = nhân viên CMC, nhóm này không tạo ticket
+TICKET_ROSTER_FILE=$HOME/.local/state/ticket-triage/roster.json   # tuỳ chọn
+TICKET_QUIET_SECONDS=120                       # bỏ lượt nếu tin cuối là của khách và mới hơn 120 giây
+```
+`roster.json` (tuỳ chọn): `{"staff_ids": [], "misa_ids": [], "misa_names": ["Misa"]}`. Tin của người Misa bị bỏ qua hẳn.

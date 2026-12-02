@@ -13,6 +13,7 @@ from .exporter import export_csv
 from .guards import REVIEW_PREFIX
 from .inbox import scan_inbox
 from .ledger import TicketLedger
+from .roster import load_roster
 from .pipeline import process_group
 from .llm import OpenAiCompatClient
 from .triage import propose_tickets
@@ -100,6 +101,9 @@ def _run_all(args: argparse.Namespace, client) -> int:
         return 2
     ledger = TicketLedger(args.ledger)
     failed = False
+    internal = {x.strip() for x in os.environ.get("TICKET_INTERNAL_GROUPS", "").split(",") if x.strip()}
+    roster = load_roster(args.history_dir, internal, os.environ.get("TICKET_ROSTER_FILE"))
+    quiet = float(os.environ.get("TICKET_QUIET_SECONDS", "120"))
     # ID Zalo nhân viên (cách nhau dấu phẩy) để không gắn "[Cần xem]" cho tin của họ
     staff_ids = frozenset(x.strip() for x in os.environ.get("TICKET_STAFF_IDS", "").split(",") if x.strip())
     for st in statuses:
@@ -109,12 +113,14 @@ def _run_all(args: argparse.Namespace, client) -> int:
                 Path(args.history_dir) / f"{st.group_id}.jsonl",
                 Path(args.cursor_dir) / f"{st.group_id}.json",
                 ledger, client, args.limit, args.dry_run,
-                staff_ids=staff_ids,
+                staff_ids=staff_ids, roster=roster, quiet_seconds=quiet,
             )
         except (CursorError, LlmError, LedgerError) as exc:
             print(f"LỖI nhóm {st.group_id}: {exc} (cursor giữ nguyên)", file=sys.stderr)
             failed = True
             continue
+        if res.skipped:
+            print(f"{st.group_id}\tbỏ lượt: {res.skipped}")
         for warning in res.warnings:
             print(f"CẢNH BÁO nhóm {st.group_id}: {warning}", file=sys.stderr)
         print(f"{st.group_id}\ttạo={len(res.created)} {' '.join(res.created)}\ttrùng={len(res.duplicates)}\tcursor->{res.advanced_to}")
