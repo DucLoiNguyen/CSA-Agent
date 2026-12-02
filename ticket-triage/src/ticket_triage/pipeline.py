@@ -58,6 +58,8 @@ def process_group(
         return result
     if roster:
         staff_ids = staff_ids | roster.staff_ids
+        if roster.staff_names:   # nhân viên khai báo theo tên: lấy ID của họ từ chính cửa sổ tin này
+            staff_ids = staff_ids | {str(m.get("from_id", "")) for _, m in window if roster.is_staff_name(m)}
         if group_id in roster.internal_groups:   # nhóm nội bộ chỉ dùng để lấy danh sách nhân viên, không tạo ticket
             result.skipped = "nhóm nội bộ"
             if not dry_run:

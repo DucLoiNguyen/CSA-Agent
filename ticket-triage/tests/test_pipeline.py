@@ -247,3 +247,11 @@ class DoneHintTest(RulesPipelineTest):
         ts = self.ledger.tickets()
         self.assertEqual(len(ts), 1)
         self.assertEqual(ts[0]["status"], "resolved")
+
+
+class StaffNameTest(RulesPipelineTest):
+    def test_nhan_vien_khai_bao_theo_ten_khong_bi_can_xem(self):
+        from ticket_triage.roster import Roster
+        self.write({"message_id": "a", "from_id": "x1", "from_name": "Nguyễn Thúy Hòa", "type": "chat.text", "text": "Em quên mật khẩu rồi"})
+        process_group(*self.args, FakeClient(), roster=Roster(staff_names=("nguyen thuy hoa",)))
+        self.assertEqual(self.ledger.tickets(), [])
