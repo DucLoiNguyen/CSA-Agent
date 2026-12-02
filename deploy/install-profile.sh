@@ -36,7 +36,10 @@ chmod 600 "$HOME/.config/ticket-triage.env"
 for s in ticket-scan.sh ticket-run.sh; do install -m 755 "$REPO/ticket-triage/scripts/$s" "$PROFILE_DIR/scripts/$s"; done
 
 # 3. cron TẠM DỪNG (lịch giờ Việt Nam, 7-19 giờ thứ Hai-Sáu, mỗi 15 phút)
-if hermes -p "$PROFILE" cron list 2>/dev/null | grep -q "$JOB"; then
+# lưu kết quả vào biến rồi mới grep: `grep -q` thoát sớm làm hermes dính SIGPIPE, mà `pipefail` coi đó là lỗi
+# (từng làm script tạo trùng job mỗi lần chạy lại)
+EXISTING_JOBS="$(hermes -p "$PROFILE" cron list 2>/dev/null || true)"
+if grep -q "Name: *$JOB" <<<"$EXISTING_JOBS"; then
   echo "Cron $JOB đã có, bỏ qua."
 else
   hermes -p "$PROFILE" cron create "2,17,32,47 7-19 * * 1-5" \
