@@ -1,9 +1,14 @@
 {
   "timezone": "Asia/Ho_Chi_Minh",
   "groups": [
-    "Tên nhóm Zalo A (hoặc ID nhóm)",
-    "Tên nhóm Zalo B"
+    "5216811275487163293",
+    "1392611780732411563",
+    "4981218855318092760",
+    "7934340105422269668",
+    "3278675867060417400",
+    "960695280739108525"
   ],
+  "internalGroups": ["5216811275487163293"],
   "downloadMedia": true,
   "mediaMaxMB": 100
 }

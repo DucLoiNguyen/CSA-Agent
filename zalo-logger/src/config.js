@@ -31,5 +31,7 @@ export function loadConfig() {
     typeof raw.hermesHistoryDir === "string" && raw.hermesHistoryDir.trim()
       ? path.resolve(ROOT, raw.hermesHistoryDir.trim())
       : HERMES_HISTORY_DIR;
-  return { timezone, groups, reportTo, exportCopyDir, downloadMedia, mediaMaxMB, keepExportDays, hermesHistoryDir };
+  // internalGroups: nhóm nội bộ CSA (thành viên là nhân viên CMC); phải nằm trong `groups` để được log.
+  const internalGroups = Array.isArray(raw.internalGroups) ? raw.internalGroups.map(String) : [];
+  return { timezone, groups, internalGroups, reportTo, exportCopyDir, downloadMedia, mediaMaxMB, keepExportDays, hermesHistoryDir };
 }
