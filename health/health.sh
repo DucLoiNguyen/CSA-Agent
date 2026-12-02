@@ -9,7 +9,8 @@ HISTORY_DIR="${ZALO_HISTORY_DIR:-$HOME/CSA-Agent/zalo-logger/data/hermes-history
 STATE_DIR="${TICKET_STATE_DIR:-$HOME/.local/state/ticket-triage}"
 MAX_QUIET_HOURS="${HEALTH_MAX_QUIET_HOURS:-6}"
 bad=0
-warn() { echo "CẢNH BÁO: $*"; bad=1; }
+WARNS=()
+warn() { echo "CẢNH BÁO: $*"; bad=1; WARNS+=("$*"); }
 ok() { echo "OK: $*"; }
 
 for unit in 9router zalo-logger; do
@@ -38,4 +39,20 @@ fi
 
 used=$(df --output=pcent / | tail -1 | tr -dc '0-9')
 [ "$used" -lt 90 ] && ok "đĩa dùng ${used}%" || warn "đĩa dùng ${used}%"
+
+# lỗi trong log logger 10 phút gần đây (dòng có "Lỗi"/"⚠"; bỏ qua cảnh báo Atlas tạm thời vẫn được tính vì đáng chú ý)
+errs=$(journalctl -u zalo-logger --since "10 min ago" --no-pager 2>/dev/null | grep -cE "Lỗi|⚠|Error" || true)
+[ "${errs:-0}" -eq 0 ] && ok "log logger 10 phút qua không có lỗi" || warn "log logger có ${errs} dòng lỗi/cảnh báo trong 10 phút (xem: journalctl -u zalo-logger --since '10 min ago')"
+
+# Báo Teams: chỉ khi tập cảnh báo THAY ĐỔI (hoặc sau 3 giờ vẫn còn), và báo phục hồi khi hết
+NOTIFY="$(dirname "$0")/../notify/teams_notify.py"
+NSTATE="${CSA_NOTIFY_STATE:-$HOME/.local/state/csa-notify}"; mkdir -p "$NSTATE"
+if [ "$bad" -eq 1 ]; then
+  msg=$(printf '%s\n' "${WARNS[@]}")
+  python3 "$NOTIFY" --title "CSA: có cảnh báo hệ thống" --text "$msg" --key "health:$(printf '%s' "$msg" | sha1sum | cut -c1-12)" --cooldown 10800
+  touch "$NSTATE/health.bad"
+elif [ -f "$NSTATE/health.bad" ]; then
+  python3 "$NOTIFY" --title "CSA: hệ thống đã phục hồi" --text "Mọi kiểm tra đều OK."
+  rm -f "$NSTATE/health.bad"
+fi
 exit $bad

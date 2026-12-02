@@ -10,5 +10,5 @@ for u in csa-health.service csa-health.timer; do
 done
 sudo systemctl daemon-reload && sudo systemctl enable --now csa-health.timer
 ```
-Thông báo (Zalo/email/Teams) chưa nối vì bạn chưa chọn kênh; khi chọn, thêm vào cuối `health.sh`.
+Thông báo lỗi về Teams: xem `../notify/README.md` (cần đặt `TEAMS_WEBHOOK_URL`).
 Cron triage chỉ có dấu vết khi cron `ticket-run` đã bật; trước đó cảnh báo "triage chưa chạy" là bình thường.

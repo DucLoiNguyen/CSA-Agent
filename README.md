@@ -9,6 +9,7 @@ Triển khai từng khối, mỗi khối có README riêng. Không commit `.env`
 | 2 | Hermes: gateway host + profile `ticket` + cron `ticket-run`, `ticket-jira` | Gateway chạy, `ticket-run` ĐANG BẬT, `ticket-jira` bật nhưng Jira TẮT |
 | 3 | `zalo-logger/`: logger, SQLite, export-hermes, báo cáo Excel ngày, MongoDB (tuỳ chọn) | Chạy trên VM (đã cutover từ Windows, 6 nhóm); Mongo và rclone chưa cấu hình |
 | 4 | `health/`: health.sh + timer | Có mã; timer chưa cài |
+| 4b | `notify/`: cảnh báo lỗi về kênh Teams (webhook) | Có mã + test; cần `TEAMS_WEBHOOK_URL` |
 | 5 | `ticket-triage/`: tin -> ticket, giao việc, Jira, CSV | Chạy thật; giao việc để trống; Jira tắt |
 
 ## Kế hoạch hoàn thiện (việc còn lại, theo thứ tự đề xuất)

@@ -11,4 +11,7 @@ set +a
 exec 9>"$TICKET_STATE_DIR/.jira.lock"
 flock -n 9 || { echo "Lượt Jira trước còn chạy, bỏ lượt này."; exit 0; }
 export PYTHONPATH="$TICKET_TRIAGE_REPO/ticket-triage/src" PYTHONDONTWRITEBYTECODE=1
-exec timeout 300 python3 -m ticket_triage.cli --ledger "$TICKET_STATE_DIR/ledger.jsonl" jira-push
+timeout 300 python3 -m ticket_triage.cli --ledger "$TICKET_STATE_DIR/ledger.jsonl" jira-push
+rc=$?
+if [ "$rc" -ne 0 ]; then python3 "$TICKET_TRIAGE_REPO/notify/teams_notify.py" --title "CSA: ticket-jira lỗi (mã $rc)" --text "Cron ticket-jira thoát mã $rc lúc $(date '+%F %T'). Xem: hermes -p ticket cron list" --key "ticket-jira-fail" --cooldown 3600 || true; fi
+exit "$rc"
