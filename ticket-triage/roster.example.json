@@ -1,0 +1,8 @@
+{
+  "assignees": [
+    {"id": "duc-loi-nguyen", "name": "Đức Lợi Nguyễn", "jira_account_id": ""}
+  ],
+  "assign_order": ["round_robin"],
+  "misa_ids": [],
+  "misa_names": ["Misa"]
+}

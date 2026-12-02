@@ -22,6 +22,6 @@ export function printBanner() {
   const cyan = (s) => (color ? `\x1b[36m${s}\x1b[0m` : s);
   const dim = (s) => (color ? `\x1b[2m${s}\x1b[0m` : s);
   console.log(cyan(ART));
-  console.log(`  ${cyan("Zalo Logger")}${version ? ` v${version}` : ""} ${dim("- log tin nhan nhom Zalo -> SQLite")}`);
+  console.log(`  ${cyan("Zalo Logger")}${version ? ` v${version}` : ""} ${dim("- log tin nhan nhom Zalo -> SQLite + MongoDB Atlas (tuy chon)")}`);
   console.log(dim("  Dung: Ctrl+C\n"));
 }

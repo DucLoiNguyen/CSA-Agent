@@ -7,7 +7,7 @@ Triển khai từng khối, mỗi khối có README riêng. Không commit `.env`
 |---|---|---|
 | 1 | `9router/`: proxy model AI | Xong, chạy trên VM |
 | 2 | Hermes (profile `ticket`, cron `ticket-scan`) | Cài xong, cron đang TẠM DỪNG; chưa bật gateway |
-| 3 | `zalo-logger/`: logger Zalo, SQLite, export-hermes | Xong, đã cutover từ Windows (6 nhóm), chờ tin vào |
+| 3 | `zalo-logger/`: logger Zalo, SQLite, export-hermes, báo cáo Excel ngày, MongoDB (tuỳ chọn) | Xong, đã cutover từ Windows (6 nhóm), chờ tin vào |
 | 4 | Health timer | Chưa làm |
 | 5 | `ticket-triage/`: tin -> ticket | Bước 1-4, chốt chặn `[Cần xem]`, luật file danh sách, đóng/mở lại, CSV: xong |
 

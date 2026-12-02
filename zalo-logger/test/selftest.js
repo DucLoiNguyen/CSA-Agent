@@ -32,5 +32,9 @@ assert.equal(lines.length, 1);
 assert.equal(lines[0].message_id, "m1");
 assert.equal(run().status, 0);
 assert.equal(fs.readFileSync(file, "utf8").trim().split("\n").length, 1, "chạy lại không được ghi trùng");
+// báo cáo Excel theo ngày (ts 1790000000000 = 21/09/2026 giờ Việt Nam)
+const ex = spawnSync(process.execPath, [path.join(tmp, "src", "export.js"), "--date", "2026-09-21"], { cwd: tmp, encoding: "utf8" });
+assert.equal(ex.status, 0, ex.stderr + ex.stdout);
+assert.ok(fs.readdirSync(path.join(tmp, "exports")).some((f) => f.endsWith(".xlsx")), "phải có file xlsx");
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("selftest OK");

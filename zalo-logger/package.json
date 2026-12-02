@@ -2,18 +2,27 @@
   "name": "zalo-logger",
   "version": "0.1.0",
   "private": true,
-  "description": "Log tin nhắn các nhóm Zalo (tài khoản phụ) vào SQLite và xuất JSONL cho ticket-triage (bản Ubuntu)",
+  "description": "Log tin nhắn các nhóm Zalo (tài khoản phụ) vào SQLite (+MongoDB tuỳ chọn), xuất báo cáo Excel ngày và JSONL cho ticket-triage (bản Ubuntu)",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "login": "node src/login.js",
     "groups": "node src/groups.js",
     "start": "node src/start.js",
     "export-hermes": "node src/exportHermes.js",
-    "selftest": "node test/selftest.js"
+    "selftest": "node test/selftest.js",
+    "export": "node src/export.js",
+    "sync-mongo": "node src/syncMongo.js",
+    "send-report": "node src/sendReport.js",
+    "prune-exports": "node src/pruneExports.js",
+    "download-media": "node src/downloadMedia.js"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
-    "zca-js": "^2.2.0"
+    "zca-js": "^2.2.0",
+    "exceljs": "^4.4.0",
+    "mongodb": "^7.7.0"
   }
 }

@@ -2,7 +2,7 @@
 
 Nghe tin các nhóm Zalo bằng `zca-js` (tài khoản phụ, không chính thức, có rủi ro bị khoá), ghi SQLite, rồi
 `export-hermes` nối tin mới vào `data/hermes-history/<group_id>.jsonl` cho `ticket-triage` đọc.
-So với bản Windows: bỏ MongoDB Atlas, Excel/báo cáo ngày, dọn exports, health (health làm ở khối sau).
+Giữ đủ như bản Windows (trừ PowerShell): MongoDB Atlas (tuỳ chọn), báo cáo Excel ngày, dọn `exports/`, tải media.
 
 ## 1. Cài (an toàn, chưa đụng Zalo)
 ```
@@ -24,3 +24,12 @@ Trong `~/.config/ticket-triage.env` đặt `ZALO_HISTORY_DIR=$HOME/CSA-Agent/zal
 ## Lưu ý
 - KHÔNG đọc/in/commit `data/` (có cookie đăng nhập) và `config/config.json`.
 - Đừng mở Zalo Web cùng lúc, và đừng chạy `login`/`start` ở hai máy.
+
+## MongoDB Atlas (tuỳ chọn)
+Tạo `zalo-logger/.env` (không commit; xem `.env.example`) với `MONGODB_URI` và `MONGODB_DB`. Có URI thì logger ghi song song SQLite + Atlas; không có thì chỉ SQLite.
+Đẩy bù toàn bộ: `npm run sync-mongo` (idempotent). **Đổi mật khẩu Atlas đã lộ trước khi dùng**, và whitelist IP của VM.
+
+## Báo cáo Excel hằng ngày
+Sau 0h logger xuất `exports/Zalo_<ngày>.xlsx` (mỗi nhóm một sheet), gửi tới `reportTo` nếu có, chép sang `exportCopyDir` nếu có, rồi dọn `exports/` (giữ `keepExportDays` ngày, mặc định 7).
+Xuất tay: `npm run export -- --date 2026-12-01`. Thêm vào `config/config.json` (tuỳ chọn): `"reportTo": {"type": "user", "id": "<id>"}`, `"exportCopyDir": "<thư mục>"`.
+Backup lên SharePoint/OneDrive: đặt `exportCopyDir` vào thư mục được rclone mount, hoặc dùng `../backup/backup-rclone.sh` (đặt `ZALO_EXPORT_DIR=$HOME/CSA-Agent/zalo-logger/exports`). Nhớ rằng `exports/media` có dữ liệu nhạy cảm.

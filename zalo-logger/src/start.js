@@ -6,6 +6,7 @@ import { loadConfig } from "./config.js";
 import { openStore } from "./store.js";
 import { loginSaved, fetchAllGroups } from "./zaloClient.js";
 import { matchGroups } from "./groupmatch.js";
+import { startDailyReport } from "./daily.js";
 import { describe, formatDateTime, normalizeTs } from "./format.js";
 import { createMediaQueue, MEDIA_TYPES } from "./media.js";
 
@@ -138,6 +139,9 @@ api.listener.on("old_messages", (msgs, type) => {
   if (type === ThreadType.Group) backfillState?.onPage(msgs);
 });
 
+// 4) Mỗi ngày sau 0h: xuất 1 file Excel của ngày trước và gửi tới reportTo.
+const checkDailyReport = startDailyReport({ api, db, groups: matched, tz: config.timezone, reportTo: config.reportTo, copyTo: config.exportCopyDir, keepDays: config.keepExportDays, log });
+
 // Watchdog: kết nối đóng mà không nối lại được trong WATCHDOG_MS thì thoát với mã lỗi,
 // để Task Scheduler (restart on failure) khởi động lại tiến trình thay vì "sống mà không nhận tin".
 // Không áp dụng khi bị phiên Zalo Web khác chiếm (DuplicateConnection): khởi động lại sẽ đá phiên đó ra, gây vòng lặp.
@@ -162,8 +166,9 @@ api.listener.on("connected", async () => {
   await backfill();
   const pending = mediaQueue?.addPending(Date.now() - MEDIA_RETRY_DAYS * 86400_000) ?? 0;
   if (pending) log(`Tải ${pending} tệp đính kèm chưa tải (${MEDIA_RETRY_DAYS} ngày gần nhất)`);
-  // Chờ các lượt tải đang chạy xong (tối đa 2 phút).
+  // Chờ các lượt tải đang chạy xong (tối đa 2 phút) rồi mới xuất/chép báo cáo, để không chép tệp còn dở sang OneDrive.
   if (mediaQueue) await Promise.race([mediaQueue.idle(), sleep(120_000)]);
+  checkDailyReport(); // bù báo cáo các ngày máy đã tắt lúc 0h
 });
 api.listener.on("closed", (code, reason) => {
   log(`Kết nối đóng (code ${code}${reason ? `, ${reason}` : ""})`);
