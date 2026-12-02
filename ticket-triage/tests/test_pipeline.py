@@ -236,3 +236,14 @@ class QuietCapTest(RulesPipelineTest):
         self.write({**base, "message_id": "a", "text": "Em quên mật khẩu", "timestamp": 1000.0}, {**base, "message_id": "b", "text": "alo", "timestamp": 1990.0})
         r = process_group(*self.args, FakeClient(), quiet_seconds=120, now_ts=2000.0)
         self.assertEqual(r.advanced_to, 2)
+
+
+class DoneHintTest(RulesPipelineTest):
+    def test_cau_bao_da_lam_xong_khong_thanh_can_xem_va_dong_ticket(self):
+        base = {"from_id": "x", "from_name": "NV lạ", "type": "chat.text"}
+        self.write({"message_id": "a", "from_id": "u", "from_name": "K", "type": "chat.text", "text": "Em quên mật khẩu"},
+                   {**base, "message_id": "b", "text": "@K CMC Clex đã tạo tài khoản và gửi thông tin đăng nhập qua mail"})
+        process_group(*self.args, FakeClient({"title": "MK", "request_type": "reset_password", "anchor_message_id": "a"}))
+        ts = self.ledger.tickets()
+        self.assertEqual(len(ts), 1)
+        self.assertEqual(ts[0]["status"], "resolved")

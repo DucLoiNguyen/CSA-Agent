@@ -19,7 +19,7 @@ TYPE_LABELS = {
     "other": "Hỗ trợ",
 }
 _FILE_RE = re.compile(r"^(?P<stem>.+)\.(xlsx|xls|csv|docx|doc)$", re.IGNORECASE)
-_CLOSE = ("da xong", "xong roi", "da duoc", "duoc roi", "vao duoc roi", "da vao duoc", "cam on", "da nhan duoc", "ok roi")
+_CLOSE = ("da xong", "xong roi", "da duoc", "duoc roi", "vao duoc roi", "da vao duoc", "cam on", "da nhan duoc", "ok roi", "da tao", "da cap", "da gui thong tin", "da reset", "da mo khoa", "da xu ly")
 _REOPEN = ("van loi", "van chua", "van khong", "chua duoc", "chua vao duoc", "van bi", "khong duoc")
 
 

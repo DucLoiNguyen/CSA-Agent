@@ -27,10 +27,16 @@ def _fold(text: str) -> str:
     return re.sub(r"[̀-ͯ]", "", text)
 
 
+# Câu báo ĐÃ làm xong (thường là nhân viên trả lời): không phải yêu cầu mới dù nhắc "tài khoản"/"mật khẩu"
+DONE_HINTS = ("da tao", "da cap", "da gui", "da reset", "da mo khoa", "da khoa", "da xu ly", "da cap nhat", "da doi", "da hoan thanh")
+
+
 def looks_like_request(msg: dict[str, Any]) -> bool:
     if str(msg.get("type", "")) in FILE_TYPES:
         return True
     folded = _fold(str(msg.get("text", "")))
+    if any(h in folded for h in DONE_HINTS):
+        return False
     return any(k in folded for k in _KEYWORDS)
 
 
