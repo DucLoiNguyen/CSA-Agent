@@ -70,3 +70,24 @@ class StartTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"JIRA_START": "2026-12-02T16:30:00", "JIRA_ENABLED": "1", "JIRA_PROJECT": "KAN"}):
             cfg = JiraConfig.from_env()
         self.assertIsNotNone(cfg.start.tzinfo)
+
+
+class FormTest(unittest.TestCase):
+    def test_mau_giong_ban_windows(self):
+        import json as _j
+        from ticket_triage.jira_form import build_form
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "g.jsonl").write_text("\n".join(_j.dumps(x, ensure_ascii=False) for x in [
+                {"message_id": "m1", "from_id": "u", "from_name": "Khách", "text": "Tạo giúp em", "timestamp": 1790000000.0, "type": "chat.text"},
+                {"message_id": "m2", "from_id": "u", "from_name": "Khách", "text": "ds.xlsx", "timestamp": 1790000060.0, "type": "share.file"},
+                {"type": "attachment", "message_id": "m2", "attachment": {"name": "ds.xlsx"}}]) + "\n", encoding="utf-8")
+            t = {"key": "T-00001", "group_id": "g", "request_type": "create_account", "anchor_message_id": "m1",
+                 "source_message_ids": ["m1", "m2"], "unit": "THPT A", "customer_name": "Khách", "confidence": 0.9,
+                 "summary": "Khách gửi danh sách", "platform": "Clex", "created_at": "2026-12-02T10:00:00+00:00", "title": "x"}
+            f = build_form(t, d, {"g": "Nhóm AI QG 2"}, set())
+            self.assertEqual(f.labels, ["ai-drafted", "hermes", "tao-tai-khoan", "zalo"])
+            self.assertEqual(f.due_date, "2026-09-21")
+            text = _j.dumps(f.description, ensure_ascii=False)
+            for part in ("Việc cần làm", "Hạn xử lý (SLA)", "Nhóm AI QG 2 (khách hàng)", "Nền tảng", "ds.xlsx", "zalo-ticket-key", "T-00001"):
+                self.assertIn(part, text)

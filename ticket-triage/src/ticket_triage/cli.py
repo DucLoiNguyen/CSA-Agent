@@ -163,6 +163,23 @@ def _run_status(args: argparse.Namespace) -> int:
 
 
 
+def _form_builder():
+    """Dựng mẫu Jira (giống bản Windows) khi biết thư mục lịch sử; không thì dùng mẫu đơn giản."""
+    from pathlib import Path
+
+    from .jira_form import DEFAULT_SLA_MINUTES, build_form, group_names
+
+    hist = os.environ.get("ZALO_HISTORY_DIR")
+    if not hist:
+        return None
+    hist_dir = Path(hist)
+    db = Path(os.environ.get("ZALO_DB_FILE") or hist_dir.parent / "zalo-logs.db")
+    names = group_names(db)
+    internal = {x.strip() for x in os.environ.get("TICKET_INTERNAL_GROUPS", "").split(",") if x.strip()}
+    sla = int(os.environ.get("TICKET_SLA_MINUTES", DEFAULT_SLA_MINUTES))
+    return lambda t: build_form(t, hist_dir, names, internal, sla)
+
+
 def _run_jira(args: argparse.Namespace, api) -> int:
     from .jira import JiraConfig, JiraError, client_from_env, push_tickets
 
@@ -171,7 +188,8 @@ def _run_jira(args: argparse.Namespace, api) -> int:
         if not cfg.enabled:
             print("Jira đang TẮT (đặt JIRA_ENABLED=1 để bật).")
             return 0
-        rep = push_tickets(TicketLedger(args.ledger), api or client_from_env(), cfg)
+        builder = _form_builder()
+        rep = push_tickets(TicketLedger(args.ledger), api or client_from_env(), cfg, form_builder=builder)
     except (JiraError, LedgerError) as exc:
         print(f"LỖI: {exc}", file=sys.stderr)
         return 2

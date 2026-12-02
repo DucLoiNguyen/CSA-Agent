@@ -19,6 +19,7 @@ class TicketDraft:
     unit: str = ""                  # đơn vị/trường của khách; rỗng nếu chưa rõ
     summary: str = ""
     confidence: float = 0.5
+    platform: str = ""              # nền tảng khách dùng: Clex | Misa | rỗng nếu chưa rõ
 
     def to_dict(self) -> dict:
         data = asdict(self)

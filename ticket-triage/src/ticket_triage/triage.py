@@ -9,6 +9,7 @@ from typing import Any
 from .errors import LlmError
 from .llm import ChatClient
 from .models import REQUEST_TYPES, TicketDraft
+from .rules import standard_title
 
 
 def load_system_prompt() -> str:
@@ -64,18 +65,22 @@ def parse_tickets(text: str, valid_ids: set[str]) -> tuple[list[TicketDraft], li
         if anchor not in sources:
             sources.insert(0, anchor)
         rtype = str(item.get("request_type", "other")).strip()
+        rtype = rtype if rtype in REQUEST_TYPES else "other"
+        unit = str(item.get("unit", "")).strip()
+        platform = {"clex": "Clex", "misa": "Misa"}.get(str(item.get("platform", "")).strip().lower(), "")
         try:
             confidence = min(1.0, max(0.0, float(item.get("confidence", 0.5))))
         except (TypeError, ValueError):
             confidence = 0.5
         drafts.append(
             TicketDraft(
-                title=title,
-                request_type=rtype if rtype in REQUEST_TYPES else "other",
+                title=standard_title(title, unit, rtype),
+                request_type=rtype,
                 anchor_message_id=anchor,
                 source_message_ids=tuple(sources),
                 customer_name=str(item.get("customer_name", "")).strip(),
-                unit=str(item.get("unit", "")).strip(),
+                unit=unit,
+                platform=platform,
                 summary=str(item.get("summary", "")).strip(),
                 confidence=confidence,
             )

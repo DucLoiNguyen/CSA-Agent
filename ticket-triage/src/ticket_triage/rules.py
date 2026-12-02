@@ -18,6 +18,7 @@ TYPE_LABELS = {
     "lock_account": "Khoá tài khoản",
     "other": "Hỗ trợ",
 }
+UNKNOWN_UNIT = "Chưa rõ đơn vị"
 _FILE_RE = re.compile(r"^(?P<stem>.+)\.(xlsx|xls|csv|docx|doc)$", re.IGNORECASE)
 _CLOSE = ("da xong", "xong roi", "da duoc", "duoc roi", "vao duoc roi", "da vao duoc", "cam on", "da nhan duoc", "ok roi", "da tao", "da cap", "da gui thong tin", "da reset", "da mo khoa", "da xu ly")
 _REOPEN = ("van loi", "van chua", "van khong", "chua duoc", "chua vao duoc", "van bi", "khong duoc")
@@ -25,9 +26,21 @@ _REOPEN = ("van loi", "van chua", "van khong", "chua duoc", "chua vao duoc", "va
 
 def make_title(unit: str, request_type: str, detail: str = "") -> str:
     """Tiêu đề chuẩn: `[Đơn vị] Loại: chi tiết` (bỏ phần nào chưa có)."""
-    head = f"[{unit}] " if unit else ""
+    head = f"[{unit or UNKNOWN_UNIT}] "
     tail = f": {detail}" if detail else ""
     return f"{head}{TYPE_LABELS.get(request_type, TYPE_LABELS['other'])}{tail}"
+
+
+def standard_title(title: str, unit: str, request_type: str) -> str:
+    """Đưa tiêu đề model về mẫu `[Đơn vị] Loại: nội dung` (tiêu đề đã có `[...]` thì giữ nguyên)."""
+    title = title.strip()
+    if title.startswith("["):
+        return title
+    label = TYPE_LABELS.get(request_type, TYPE_LABELS["other"])
+    detail = title
+    if _fold(detail).startswith(_fold(label)):      # model đã tự ghi loại ở đầu: bỏ để khỏi lặp
+        detail = detail[len(label):].lstrip(" :-–—")
+    return make_title(unit, request_type, detail)
 
 
 _NOISE_PHRASES = {

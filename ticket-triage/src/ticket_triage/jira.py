@@ -121,7 +121,7 @@ class PushReport:
     errors: list[str]
 
 
-def push_tickets(ledger: TicketLedger, api: JiraApi, cfg: JiraConfig, limit: int = 20) -> PushReport:
+def push_tickets(ledger: TicketLedger, api: JiraApi, cfg: JiraConfig, limit: int = 20, form_builder=None) -> PushReport:
     """Một lượt đồng bộ sổ -> Jira. Lỗi từng ticket được gom lại, không chặn các ticket khác."""
     rep = PushReport([], [], [], [])
     if not cfg.project:
@@ -135,11 +135,14 @@ def push_tickets(ledger: TicketLedger, api: JiraApi, cfg: JiraConfig, limit: int
                     continue
                 if cfg.start and datetime.fromisoformat(t["created_at"]) < cfg.start:
                     continue
+                form = form_builder(t) if form_builder else None
                 fields = {
                     "project": {"key": cfg.project}, "issuetype": {"name": cfg.issue_type},
-                    "summary": t["title"][:250], "description": _adf(description_of(t)),
-                    "labels": ["zalo-csa", t.get("request_type", "other")],
+                    "summary": t["title"][:250], "description": form.description if form else _adf(description_of(t)),
+                    "labels": form.labels if form else ["zalo-csa", t.get("request_type", "other")],
                 }
+                if form and form.due_date:
+                    fields["duedate"] = form.due_date
                 code, res = api.call("POST", "/rest/api/3/issue", {"fields": fields})
                 if code not in (200, 201) or "key" not in res:
                     rep.errors.append(f"{t['key']}: Jira trả {code}")
