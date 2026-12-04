@@ -1,0 +1,16 @@
+[Unit]
+Description=CSA lớp 2: Claude Code thường trực, chat qua Telegram (tmux phiên csa-claude)
+After=network-online.target
+
+[Service]
+Type=forking
+Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=@DIR@
+# tmux riêng (-L csa-claude) để không lẫn với tmux của bạn. Xem phiên: tmux -L csa-claude attach -t csa-claude (thoát: Ctrl-b d)
+ExecStart=/usr/bin/tmux -L csa-claude new-session -d -s csa-claude -x 200 -y 50 -c @DIR@ "@DIR@/claude-ops/run-claude.sh"
+ExecStop=/usr/bin/tmux -L csa-claude kill-session -t csa-claude
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target

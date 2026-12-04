@@ -257,6 +257,8 @@ check_misc() {
   load_props --user hermes-gateway
   if [ "${P[LoadState]:-not-found}" = loaded ]; then restart_delta hermes-gateway; storm_check hermes-gateway "Xem: journalctl --user -u hermes-gateway -n 50 --no-pager"; fi
   if check_unit --user hermes-gateway $SYSTEMCTL --user restart hermes-gateway; then healthy hermes-gateway; fi
+  # lớp 2 (Claude Code qua Telegram): chỉ kiểm khi đã cài và bật
+  if check_unit --user csa-claude $SYSTEMCTL --user restart csa-claude; then healthy csa-claude; fi
   if check_unit "" zalo-export.timer $SUDO $SYSTEMCTL start zalo-export.timer; then healthy zalo-export.timer; fi
   load_props "" zalo-export.service
   if [ "${P[ActiveState]:-}" = failed ]; then

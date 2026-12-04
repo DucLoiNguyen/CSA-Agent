@@ -222,6 +222,13 @@ ok "heartbeat: dry-run không ping" '! grep -q hc-ping "$T/fake/curl-calls"'
 reset_env; echo 401 > "$T/fake/http"; run $N check; run $((N + 300)) check
 ok "nhắc lại sự cố cần người" 'notified | grep -q "VẪN CẦN BẠN"'
 
+# 22b. Lớp 2 (csa-claude) chết: lớp 1 khởi động lại; chưa cài thì bỏ qua
+reset_env; run $N check
+ok "csa-claude chưa cài: bỏ qua" 'grep -q "Bỏ qua csa-claude: chưa cài" "$T/out" && [ -z "$(calls)" ]'
+printf 'LoadState=loaded\nActiveState=failed\nResult=exit-code\nUnitFileState=enabled\nNRestarts=0\n' > "$T/fake/csa-claude.props"
+run $N check
+ok "csa-claude failed -> restart --user" '[ "$(calls)" = "restart csa-claude" ]'
+
 # 23. status / report chạy được
 reset_env; setp 9router ActiveState failed; setp 9router Result exit-code; SUDO_OVERRIDE=false run $N check
 run $N status; ok "status in sự cố, mã 1" 'grep -q "9router-cmdfail" "$T/out"'
