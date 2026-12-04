@@ -1,0 +1,9 @@
+[Unit]
+Description=CSA agent: báo cáo 8 giờ sáng thứ Hai-Sáu
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:00:00 Asia/Ho_Chi_Minh
+Persistent=true
+
+[Install]
+WantedBy=timers.target

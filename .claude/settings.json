@@ -1,0 +1,56 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./ops-agent/csa-agent.sh status)",
+      "Bash(./ops-agent/csa-agent.sh report *)",
+      "Bash(./ops-agent/csa-agent.sh check --dry-run)",
+      "Bash(./health/health.sh)",
+      "Bash(./health/collect-status.sh *)",
+      "Bash(./9router/check.sh)",
+      "Bash(systemctl status *)",
+      "Bash(systemctl --user status *)",
+      "Bash(systemctl is-active *)",
+      "Bash(systemctl list-timers *)",
+      "Bash(systemctl --user list-timers *)",
+      "Bash(journalctl --user -u hermes-gateway *)",
+      "Bash(journalctl -u 9router *)",
+      "Bash(journalctl -u zalo-export *)",
+      "Bash(journalctl -u csa-health *)",
+      "Bash(journalctl --user -u csa-agent *)",
+      "Bash(curl -s -o /dev/null -m 5 -w %{http_code} http://127.0.0.1:20128/v1/models)",
+      "Bash(df -h *)",
+      "Bash(free -h)",
+      "Bash(uptime)",
+      "Bash(ss -ltn)",
+      "Bash(git status *)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(bash ops-agent/test/test_csa_agent.sh)"
+    ],
+    "deny": [
+      "Read(**/.env)",
+      "Read(~/.config/ticket-triage.env)",
+      "Read(**/zalo-logger/data/**)",
+      "Read(**/zalo-logger/config/config.json)",
+      "Read(~/.9router/**)",
+      "Read(~/.hermes/**/.env)",
+      "Read(~/.ssh/**)",
+      "Edit(**/.env)",
+      "Edit(~/.config/ticket-triage.env)",
+      "Edit(**/zalo-logger/data/**)",
+      "Bash(git push *)",
+      "Bash(npm start *)",
+      "Bash(npm run login *)",
+      "Bash(npm run dev *)",
+      "Bash(printenv *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Edit|Write|Grep|Glob|NotebookEdit",
+        "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.py" }]
+      }
+    ]
+  }
+}

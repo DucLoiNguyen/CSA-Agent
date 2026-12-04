@@ -1,0 +1,7 @@
+[Unit]
+Description=CSA agent: báo cáo ngày về Teams
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@DIR@/ops-agent/csa-agent.sh report --notify

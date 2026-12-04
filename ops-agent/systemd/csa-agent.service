@@ -1,0 +1,8 @@
+[Unit]
+Description=CSA agent: kiểm tra và tự sửa an toàn (ops-agent/csa-agent.sh)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@DIR@/ops-agent/csa-agent.sh check
+TimeoutStartSec=600

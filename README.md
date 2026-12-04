@@ -11,6 +11,7 @@ Triển khai từng khối, mỗi khối có README riêng. Không commit `.env`
 | 4 | `health/`: health.sh + timer | Có mã; timer chưa cài |
 | 4b | `notify/`: cảnh báo lỗi về kênh Teams (webhook) | Có mã + test; cần `TEAMS_WEBHOOK_URL` |
 | 5 | `ticket-triage/`: tin -> ticket, giao việc, Jira, CSV | Chạy thật; giao việc để trống; Jira tắt |
+| 6 | `ops-agent/` + `CLAUDE.md`: agent giám sát, tự sửa an toàn (backoff), báo cáo; Claude Code trên VM để debug | Có mã + test; chưa cài trên VM (xem `ops-agent/README.md`) |
 
 ## Kế hoạch hoàn thiện (việc còn lại, theo thứ tự đề xuất)
 1. **Xác nhận dữ liệu thật chảy**: SQLite có tin, `hermes-history/*.jsonl` được tạo, trỏ `ZALO_HISTORY_DIR` của ticket-triage vào đó.
