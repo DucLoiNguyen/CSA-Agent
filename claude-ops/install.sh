@@ -33,7 +33,7 @@ preflight() {
   chk "chỉ tài khoản của bạn nhắn được (allowlist, ≥ 1 người)" "access_ok" "README bước 4: pair rồi /telegram:access policy allowlist"
   chk "sudoers của lớp 1 (để restart được khi bạn duyệt)" "sudo -n -l $(command -v systemctl) restart 9router" "./health/install.sh sudoers"
   chk "lớp 1 đang chạy (báo Teams vẫn có khi lớp 2 chết)" "systemctl --user is-active csa-health.timer" "./health/install.sh timer"
-  if grep -rqs -- "dangerously-skip-permissions" "$REPO/claude-ops/run-claude.sh"; then echo "LỖI  run-claude.sh có --dangerously-skip-permissions"; rc=1; fi
+  if grep -v "^[[:space:]]*#" "$REPO/claude-ops/run-claude.sh" | grep -q -- "dangerously-skip-permissions"; then echo "LỖI  run-claude.sh có --dangerously-skip-permissions"; rc=1; fi
   return $rc
 }
 
