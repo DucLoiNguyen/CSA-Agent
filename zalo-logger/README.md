@@ -22,6 +22,7 @@ Script cài thư viện, tạo `config/config.json` từ mẫu, chạy selftest,
 Trong `~/.config/ticket-triage.env` đặt `ZALO_HISTORY_DIR=$HOME/CSA-Agent/zalo-logger/data/hermes-history`.
 
 ## Lưu ý
+- Phiên Zalo hết hạn: `start.js` thoát mã 3 và unit có `RestartPreventExitStatus=3`, nên systemd KHÔNG chạy lại (đỡ gõ cửa Zalo bằng cookie hỏng); lớp 1 (`health/`) báo bạn quét QR: `sudo systemctl stop zalo-logger; npm run login; sudo systemctl start zalo-logger`. Lỗi mạng lúc đăng nhập vẫn thoát mã 1 và được chạy lại (chờ tăng dần 15 giây -> 5 phút, quá 20 lần/30 phút thì dừng hẳn để lớp 1 xử lý).
 - KHÔNG đọc/in/commit `data/` (có cookie đăng nhập) và `config/config.json`.
 - Đừng mở Zalo Web cùng lúc, và đừng chạy `login`/`start` ở hai máy.
 

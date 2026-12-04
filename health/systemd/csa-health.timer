@@ -1,0 +1,9 @@
+[Unit]
+Description=CSA lớp 1 mỗi 5 phút
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

@@ -21,5 +21,5 @@ timeout "${TICKET_MAX_RUN_SECONDS:-1500}" python3 -m ticket_triage.cli \
   --history-dir "$ZALO_HISTORY_DIR" --cursor-dir "$TICKET_STATE_DIR/cursors" \
   --ledger "$TICKET_STATE_DIR/ledger.jsonl" run "$@"
 rc=$?
-if [ "$rc" -ne 0 ]; then python3 "$TICKET_TRIAGE_REPO/notify/teams_notify.py" --title "CSA: ticket-run lỗi (mã $rc)" --text "Cron ticket-run thoát mã $rc lúc $(date '+%F %T'). Xem: hermes -p ticket cron list" --key "ticket-run-fail" --cooldown 3600 || true; fi
+if [ "$rc" -ne 0 ]; then python3 "$TICKET_TRIAGE_REPO/notify/notify.py" --title "CSA: ticket-run lỗi (mã $rc)" --text "Cron ticket-run thoát mã $rc lúc $(date '+%F %T'). Xem: hermes -p ticket cron list" --key "ticket-run-fail" --cooldown 3600 || true; fi
 exit "$rc"

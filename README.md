@@ -8,8 +8,8 @@ Triển khai từng khối, mỗi khối có README riêng. Không commit `.env`
 | 1 | `9router/`: proxy model AI | Chạy trên VM |
 | 2 | Hermes: gateway host + profile `ticket` + cron `ticket-run`, `ticket-jira` | Gateway chạy, `ticket-run` ĐANG BẬT, `ticket-jira` bật nhưng Jira TẮT |
 | 3 | `zalo-logger/`: logger, SQLite, export-hermes, báo cáo Excel ngày, MongoDB (tuỳ chọn) | Chạy trên VM (đã cutover từ Windows, 6 nhóm); Mongo và rclone chưa cấu hình |
-| 4 | `health/`: health.sh + timer | Có mã; timer chưa cài |
-| 4b | `notify/`: cảnh báo lỗi về kênh Teams (webhook) | Có mã + test; cần `TEAMS_WEBHOOK_URL` |
+| 4 | `health/`: lớp 1 của agent giám sát (kiểm tra, tự sửa an toàn có backoff, báo, báo cáo ngày) | Có mã + test; timer --user chưa cài |
+| 4b | `notify/`: cảnh báo về Telegram (bot chỉ gửi) và/hoặc Teams, giờ yên lặng 22h-7h | Có mã + test; cần token bot hoặc `TEAMS_WEBHOOK_URL` |
 | 5 | `ticket-triage/`: tin -> ticket, giao việc, Jira, CSV | Chạy thật; giao việc để trống; Jira tắt |
 
 ## Kế hoạch hoàn thiện (việc còn lại, theo thứ tự đề xuất)
@@ -22,7 +22,7 @@ Triển khai từng khối, mỗi khối có README riêng. Không commit `.env`
 7. **Báo cáo ngày + backup**: xuất Excel hằng ngày (nếu còn cần) và đồng bộ lên SharePoint/OneDrive nhóm nội bộ bằng rclone (hoặc Graph API); bản Windows dùng thư mục OneDrive đồng bộ, Ubuntu cần cách khác.
 8. **MongoDB Atlas** (tùy chọn): thêm lại ghi song song và `sync-mongo` nếu còn cần; đổi mật khẩu Atlas đã lộ trước khi dùng.
 9. **Chờ khách nhắn xong** (~2 phút), flock, gateway Hermes (`hermes gateway install`).
-10. **Health** (khối 4): theo dõi cron Hermes, logger, 9router; báo khi quá ngưỡng.
+10. **Health** (khối 4, lớp 1): cài theo `health/README.md`. Lớp 2 (Claude Code trên VM, chat qua Telegram) làm sau.
 11. **Bật cron thật** `ticket-scan` / `ticket-run` sau khi chất lượng ổn; theo dõi token vài ngày.
 12. **Dọn Windows**: xoá bản sao lưu chứa dữ liệu nhạy cảm, gỡ tác vụ Windows khi chắc chắn.
 

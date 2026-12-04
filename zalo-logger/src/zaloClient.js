@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Zalo } from "zca-js";
 import { CRED_FILE, DATA_DIR } from "./paths.js";
+import { isNetworkError } from "./loginError.js";
 
 // selfListen: true để log cả tin do chính tài khoản này gửi.
 export const newZalo = () => new Zalo({ selfListen: true });
@@ -19,6 +20,9 @@ export async function loginSaved() {
   try {
     return await newZalo().login(creds);
   } catch (e) {
+    if (isNetworkError(e)) {
+      throw Object.assign(new Error(`Lỗi mạng khi đăng nhập Zalo (${e.message}), sẽ thử lại.`), { network: true });
+    }
     throw new Error(
       `Đăng nhập bằng phiên đã lưu thất bại (${e.message}). Có thể phiên hết hạn: xoá ${path.relative(process.cwd(), CRED_FILE)} rồi chạy lại \`npm run login\`.`
     );

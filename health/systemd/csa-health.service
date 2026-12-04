@@ -1,0 +1,8 @@
+[Unit]
+Description=CSA lớp 1: kiểm tra, tự sửa an toàn, báo (health/health.sh)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@DIR@/health/health.sh check
+TimeoutStartSec=600

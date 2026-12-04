@@ -5,6 +5,7 @@ import { installFileLog } from "./filelog.js";
 import { loadConfig } from "./config.js";
 import { openStore } from "./store.js";
 import { loginSaved, fetchAllGroups } from "./zaloClient.js";
+import { SESSION_EXIT } from "./loginError.js";
 import { matchGroups } from "./groupmatch.js";
 import { startDailyReport } from "./daily.js";
 import { describe, formatDateTime, normalizeTs } from "./format.js";
@@ -23,7 +24,10 @@ if (config.groups.length === 0) {
 const db = await openStore(log);
 const api = await loginSaved().catch((e) => {
   console.error(e.message);
-  process.exit(1);
+  if (e.network) process.exit(1); // lỗi mạng: systemd chạy lại sau RestartSec
+  // Phiên hỏng/chưa đăng nhập: thoát mã riêng để systemd KHÔNG chạy lại (RestartPreventExitStatus) và agent báo người quét QR.
+  console.error(`PHIÊN ZALO HẾT HẠN (mã ${SESSION_EXIT}): cần quét QR bằng \`npm run login\`.`);
+  process.exit(SESSION_EXIT);
 });
 
 // 1) Xác định các nhóm cần log
