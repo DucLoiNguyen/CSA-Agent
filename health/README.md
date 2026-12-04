@@ -5,7 +5,7 @@
 ## Kiểm tra gì
 | Kiểm tra | Ngưỡng báo |
 |---|---|
-| `zalo-logger`, `9router`, `hermes-gateway` (--user), `zalo-export.timer` | failed, hoặc tắt dù vẫn enabled |
+| `zalo-logger`, `9router`, `hermes-gateway` (--user), `zalo-export.timer`, `csa-claude` (lớp 2, nếu đã cài) | failed, hoặc tắt dù vẫn enabled |
 | Khởi động lại dồn dập (`NRestarts`) | ≥ 10 lần trong 30 phút (báo khẩn, kèm trạng thái mạng) |
 | Mạng ra ngoài qua IPv4 (`CSA_NET_URL`) | lỗi 2 lượt liền |
 | 9router `/v1/models` | lỗi/5xx 2 lượt liền; 401/403 = cần đăng nhập lại |
@@ -22,6 +22,7 @@
 | `9router` / `zalo-logger` failed | `sudo systemctl restart <unit>` | 3 lần/lỗi, chờ 0 → 10 → 30 phút; quá thì ngừng và báo |
 | 9router chạy nhưng `/v1/models` lỗi 2 lượt | restart 9router | như trên |
 | `hermes-gateway` failed | `systemctl --user restart hermes-gateway` | như trên |
+| `csa-claude` (lớp 2) failed | `systemctl --user restart csa-claude` | như trên |
 | `zalo-export.timer` chết | `sudo systemctl start zalo-export.timer` | như trên |
 | Phiên Zalo hết hạn mà logger vẫn bị chạy lại (unit cũ) | `sudo systemctl stop zalo-logger` | tắt bằng `CSA_AGENT_STOP_ON_SESSION=0` |
 

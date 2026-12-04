@@ -1,0 +1,6 @@
+[Unit]
+Description=CSA lớp 2: mở phiên Claude mới (ngữ cảnh sạch) mỗi đêm
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --user restart csa-claude.service

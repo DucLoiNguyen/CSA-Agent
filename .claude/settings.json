@@ -1,0 +1,64 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./health/health.sh status)",
+      "Bash(./health/health.sh report *)",
+      "Bash(./health/health.sh check --dry-run)",
+      "Bash(./health/collect-status.sh *)",
+      "Bash(./9router/check.sh)",
+      "Bash(systemctl status *)",
+      "Bash(systemctl --user status *)",
+      "Bash(systemctl is-active *)",
+      "Bash(systemctl is-enabled *)",
+      "Bash(systemctl show *)",
+      "Bash(systemctl --user show *)",
+      "Bash(systemctl list-timers *)",
+      "Bash(systemctl --user list-timers *)",
+      "Bash(systemctl cat *)",
+      "Bash(journalctl --user -u hermes-gateway *)",
+      "Bash(journalctl --user -u csa-health *)",
+      "Bash(journalctl -u 9router *)",
+      "Bash(journalctl -u zalo-export *)",
+      "Bash(curl -s -o /dev/null -m 5 -w %{http_code} http://127.0.0.1:20128/v1/models)",
+      "Bash(hermes -p ticket cron list)",
+      "Bash(df -h *)",
+      "Bash(free -h)",
+      "Bash(uptime)",
+      "Bash(ss -ltn)",
+      "Bash(resolvectl status)",
+      "Bash(ip route)",
+      "Bash(git status *)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(bash health/test/test_health.sh)",
+      "Bash(python3 -m unittest *)"
+    ],
+    "deny": [
+      "Read(**/.env)",
+      "Read(~/.config/ticket-triage.env)",
+      "Read(**/zalo-logger/data/**)",
+      "Read(**/zalo-logger/config/config.json)",
+      "Read(~/.9router/**)",
+      "Read(~/.hermes/**/.env)",
+      "Read(~/.claude/channels/**)",
+      "Read(~/.ssh/**)",
+      "Edit(**/.env)",
+      "Edit(~/.config/ticket-triage.env)",
+      "Edit(**/zalo-logger/data/**)",
+      "Edit(~/.claude/channels/**)",
+      "Bash(git push *)",
+      "Bash(npm start *)",
+      "Bash(npm run login *)",
+      "Bash(npm run dev *)",
+      "Bash(printenv *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Edit|Write|Grep|Glob|NotebookEdit",
+        "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.py" }]
+      }
+    ]
+  }
+}

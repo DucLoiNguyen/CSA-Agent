@@ -1,0 +1,8 @@
+[Unit]
+Description=CSA lớp 2: làm mới phiên Claude lúc 4 giờ sáng
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Ho_Chi_Minh
+
+[Install]
+WantedBy=timers.target
