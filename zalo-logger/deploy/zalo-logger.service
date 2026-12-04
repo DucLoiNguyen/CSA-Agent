@@ -8,6 +8,8 @@ User=@USER@
 WorkingDirectory=@DIR@
 ExecStart=/bin/bash -lc 'source @HOME@/.nvm/nvm.sh; exec node src/start.js'
 # Watchdog trong start.js thoát mã 1 khi mất kết nối quá 2 phút: systemd chạy lại.
+# VM không có đường IPv6 ra ngoài: ưu tiên IPv4 để không treo ở ConnectTimeoutError.
+Environment=NODE_OPTIONS=--dns-result-order=ipv4first
 Restart=always
 RestartSec=15
 
