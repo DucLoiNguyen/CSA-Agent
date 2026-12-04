@@ -2,6 +2,9 @@
 Description=Zalo logger (nghe tin nhóm Zalo, ghi SQLite)
 After=network-online.target
 Wants=network-online.target
+# Quá 20 lần khởi động trong 30 phút thì systemd dừng hẳn (failed): agent (health/health.sh) báo và tự sửa có backoff.
+StartLimitIntervalSec=30min
+StartLimitBurst=20
 
 [Service]
 User=@USER@
@@ -11,7 +14,12 @@ ExecStart=/bin/bash -lc 'source @HOME@/.nvm/nvm.sh; exec node src/start.js'
 # VM không có đường IPv6 ra ngoài: ưu tiên IPv4 để không treo ở ConnectTimeoutError.
 Environment=NODE_OPTIONS=--dns-result-order=ipv4first
 Restart=always
+# Chờ tăng dần 15 giây -> 5 phút sau các lần lỗi liên tiếp (systemd >= 254; bản cũ bỏ qua 2 dòng này, vẫn chờ 15 giây).
 RestartSec=15
+RestartSteps=5
+RestartMaxDelaySec=5min
+# Mã 3 = phiên Zalo hết hạn/chưa đăng nhập: KHÔNG chạy lại (đỡ gõ cửa Zalo bằng cookie hỏng), chờ người quét QR.
+RestartPreventExitStatus=3
 
 [Install]
 WantedBy=multi-user.target

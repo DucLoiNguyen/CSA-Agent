@@ -36,5 +36,12 @@ assert.equal(fs.readFileSync(file, "utf8").trim().split("\n").length, 1, "chạy
 const ex = spawnSync(process.execPath, [path.join(tmp, "src", "export.js"), "--date", "2026-09-21"], { cwd: tmp, encoding: "utf8" });
 assert.equal(ex.status, 0, ex.stderr + ex.stdout);
 assert.ok(fs.readdirSync(path.join(tmp, "exports")).some((f) => f.endsWith(".xlsx")), "phải có file xlsx");
+// phân loại lỗi đăng nhập: lỗi mạng thì systemd chạy lại, phiên hỏng thì thoát mã 3 (không chạy lại)
+const { isNetworkError, SESSION_EXIT } = await import(path.join(root, "src", "loginError.js"));
+assert.equal(SESSION_EXIT, 3);
+assert.ok(isNetworkError(Object.assign(new Error("fetch failed"), { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } })));
+assert.ok(isNetworkError({ message: "x", cause: new Error("connect ETIMEDOUT 1.2.3.4:443") }));
+assert.ok(!isNetworkError(new Error("Đăng nhập thất bại: cookie không hợp lệ")));
+assert.ok(!isNetworkError(undefined));
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("selftest OK");

@@ -1,0 +1,7 @@
+[Unit]
+Description=CSA lớp 1: báo cáo ngày
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@DIR@/health/health.sh report --notify

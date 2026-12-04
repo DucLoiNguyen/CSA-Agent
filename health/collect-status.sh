@@ -12,8 +12,9 @@ sec() { printf '\n===== %s =====\n' "$1"; }
 {
   echo "Báo cáo trạng thái lúc $(date '+%F %T %Z') (từ: $SINCE)"; uname -srm; uptime -p
   sec "Dịch vụ (systemd)"
-  for u in 9router zalo-logger zalo-export.timer csa-health.timer; do printf '%-22s %s\n' "$u" "$(systemctl is-active "$u" 2>&1) / $(systemctl is-enabled "$u" 2>&1)"; done
-  printf '%-22s %s\n' hermes-gateway "$(systemctl --user is-active hermes-gateway 2>&1)"
+  for u in 9router zalo-logger zalo-export.timer; do printf '%-22s %s\n' "$u" "$(systemctl is-active "$u" 2>&1) / $(systemctl is-enabled "$u" 2>&1)"; done
+  for u in hermes-gateway csa-health.timer; do printf '%-22s %s\n' "$u" "$(systemctl --user is-active "$u" 2>&1) (--user)"; done
+  printf '%-22s %s\n' "zalo-logger NRestarts" "$(systemctl show zalo-logger -p NRestarts --value 2>&1)"
   sec "Số lần khởi động lại logger trong khoảng"
   journalctl -u zalo-logger --since "$SINCE" --no-pager 2>/dev/null | grep -c "Started zalo-logger" || true
   sec "Logger: dòng lỗi/cảnh báo (không gồm nội dung tin)"
@@ -29,9 +30,10 @@ sec() { printf '\n===== %s =====\n' "$1"; }
   sec "Cron Hermes"
   hermes -p ticket cron list 2>&1 | redact | head -60
   sec "Health"
-  "$REPO/health/health.sh" 2>&1 | redact
+  "$REPO/health/health.sh" check --dry-run 2>&1 | redact   # chỉ in, không tự sửa, không báo
+  "$REPO/health/health.sh" status 2>&1 | redact
   sec "Health (log timer)"
-  journalctl -u csa-health --since "$SINCE" --no-pager 2>/dev/null | grep -E "CẢNH BÁO" | tail -15 | redact
+  journalctl --user -u csa-health --since "$SINCE" --no-pager 2>/dev/null | grep -E "\[(ask|warn|fixing|action|resolved)\]" | grep -v " | " | tail -20 | redact
   sec "Ticket"
   S="${TICKET_STATE_DIR:-}"; if [ -n "$S" ] && [ -f "$S/ledger.jsonl" ]; then
     PYTHONPATH="$REPO/ticket-triage/src" python3 -m ticket_triage.cli --ledger "$S/ledger.jsonl" tickets 2>&1 | cut -c1-160 | tail -30
