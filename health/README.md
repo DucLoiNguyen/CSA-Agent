@@ -1,6 +1,6 @@
 # Khối 4: health (lớp 1 của agent giám sát, không AI)
 
-`health/health.sh` chạy mỗi 5 phút bằng timer **--user**: kiểm tra dịch vụ, nhận diện lỗi đã biết, tự làm vài việc an toàn có giới hạn, báo Telegram/Teams, và gửi báo cáo 8h sáng thứ Hai-Sáu. Không dùng AI, không cần 9router hay Claude: các thứ đó chết thì lớp 1 vẫn báo được. Thiết kế: tài liệu SA "Agent giám sát server Ubuntu".
+`health/health.sh` chạy mỗi 5 phút bằng timer **--user**: kiểm tra dịch vụ, nhận diện lỗi đã biết, tự làm vài việc an toàn có giới hạn, báo về kênh Teams (Telegram tuỳ chọn; Telegram dành cho lớp 2), và gửi báo cáo 8h sáng thứ Hai-Sáu. Không dùng AI, không cần 9router hay Claude: các thứ đó chết thì lớp 1 vẫn báo được. Thiết kế: tài liệu SA "Agent giám sát server Ubuntu".
 
 ## Kiểm tra gì
 | Kiểm tra | Ngưỡng báo |
@@ -29,7 +29,7 @@ Mọi việc khác chỉ báo, kèm lệnh gợi ý: quét QR Zalo, đóng phiê
 
 ## Báo thế nào
 - Sự cố mới: một tin. Cần người: nhắc lại sau 3 giờ nếu chưa xử lý. Hết: tin "đã phục hồi".
-- Giờ yên lặng 22h-7h: chỉ gửi tin cần người; phần còn lại có trong báo cáo 8h sáng.
+- Báo 24/7. Muốn ban đêm chỉ nhận tin cần người thì đặt `CSA_QUIET_HOURS=22-7` trong `~/.config/csa-health.env`.
 - Không gửi nội dung tin nhắn khách, token hay URL webhook.
 
 ## Cài trên VM (từng lệnh, trong `~/CSA-Agent`)
@@ -37,7 +37,7 @@ Mọi việc khác chỉ báo, kèm lệnh gợi ý: quét QR Zalo, đóng phiê
    ```
    cd ~/CSA-Agent/zalo-logger && ./deploy/install.sh && sudo systemctl restart zalo-logger && cd ..
    ```
-2. Kênh báo: xem `../notify/README.md` (bot Telegram chỉ gửi, hoặc Teams).
+2. Kênh báo: tạo webhook Teams và đặt `TEAMS_WEBHOOK_URL`, xem `../notify/README.md` mục Teams.
 3. Kiểm tra điều kiện (không đổi gì; dòng `THIẾU` có lệnh gợi ý): `./health/install.sh preflight`
 4. Chạy thử, chỉ in: `./health/health.sh check --dry-run`
 5. Cấp sudo hẹp (đúng 4 lệnh systemctl, kiểm tra bằng `visudo` trước): `./health/install.sh sudoers`

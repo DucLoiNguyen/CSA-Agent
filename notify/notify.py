@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Gửi cảnh báo CSA tới mọi kênh đã cấu hình: Telegram (bot chỉ gửi) và/hoặc Teams (webhook).
+"""Gửi cảnh báo CSA tới mọi kênh đã cấu hình: Teams (webhook) và/hoặc Telegram (bot chỉ gửi, tuỳ chọn).
 
   notify.py --title "Tiêu đề" --text "Nội dung" [--key KHOÁ --cooldown GIÂY] [--urgent]
 
 Cấu hình trong ~/.config/ticket-triage.env (bí mật, không commit, không in ra log):
   CSA_TG_ALERT_TOKEN=<token bot cảnh báo>   CSA_TG_CHAT_ID=<chat id của bạn>
   TEAMS_WEBHOOK_URL=<url>                    (tuỳ chọn, giữ như cũ)
-  CSA_QUIET_HOURS=22-7                       giờ yên lặng: chỉ gửi tin --urgent (để trống = tắt)
+  CSA_QUIET_HOURS=22-7                       tuỳ chọn, giờ yên lặng: chỉ gửi tin --urgent (mặc định trống = báo 24/7)
 Bot cảnh báo KHÁC bot của Claude Code (lớp 2): bot này chỉ gọi sendMessage, không đọc tin.
 --key + --cooldown: cùng khoá thì chỉ gửi lại sau `cooldown` giây.
 Chưa cấu hình kênh nào: im lặng thoát mã 0. Lỗi gửi chỉ in ra stderr, luôn thoát mã 0.
@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None, now: float | None = None) -> int:
         return 0
     now = time.time() if now is None else now
     hour = datetime.fromtimestamp(now, ZoneInfo(env.get("CSA_TZ", "Asia/Ho_Chi_Minh"))).hour
-    if not args.urgent and in_quiet_hours(env.get("CSA_QUIET_HOURS", "22-7"), hour):
+    if not args.urgent and in_quiet_hours(env.get("CSA_QUIET_HOURS", ""), hour):
         print(f"Giờ yên lặng, không gửi: {args.title}", file=sys.stderr)
         return 0
     state = Path(env.get("CSA_NOTIFY_STATE", str(Path.home() / ".local/state/csa-notify")))

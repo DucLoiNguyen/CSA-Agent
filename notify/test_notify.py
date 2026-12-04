@@ -61,8 +61,9 @@ class NotifyTest(unittest.TestCase):
             nt.main(["--title", "khẩn", "--urgent"], now=NIGHT)
         self.assertEqual([b["text"].split("\n")[0] for _, b in Handler.got], ["khẩn"])
 
-    def test_tat_gio_yen_lang(self):
-        with self.env(CSA_QUIET_HOURS=""):
+    def test_mac_dinh_bao_24_7(self):
+        with self.env():
+            del os.environ["CSA_QUIET_HOURS"]
             nt.main(["--title", "x"], now=NIGHT)
         self.assertEqual(len(Handler.got), 1)
 

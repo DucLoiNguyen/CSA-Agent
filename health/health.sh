@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Lớp 1 của agent giám sát CSA (không AI): kiểm tra, tự sửa AN TOÀN có backoff, báo Telegram/Teams, báo cáo ngày.
+# Lớp 1 của agent giám sát CSA (không AI): kiểm tra, tự sửa AN TOÀN có backoff, báo Teams (24/7), báo cáo ngày.
 #   health.sh [check] [--dry-run]       kiểm tra + tự sửa (timer gọi mỗi 5 phút); --dry-run chỉ in, không làm, không ghi trạng thái
 #   health.sh status                    tự sửa có đang tạm dừng không, sự cố đang mở, bộ đếm (mã 1 nếu có sự cố cần người)
-#   health.sh report [--since "24 hours ago"] [--notify]   tóm tắt sự kiện; --notify gửi Telegram/Teams
+#   health.sh report [--since "24 hours ago"] [--notify]   tóm tắt sự kiện; --notify gửi về kênh báo
 #   health.sh pause [lý do] | resume    tạm dừng/bật lại phần TỰ SỬA (vẫn kiểm tra và báo)
 #   health.sh reset [khoá]              xoá bộ đếm backoff sau khi đã xử lý tay; không khoá = xoá hết
 # Việc được tự làm / phải hỏi: health/README.md. Script KHÔNG đọc .env của logger, data/, config.json, cookie.
