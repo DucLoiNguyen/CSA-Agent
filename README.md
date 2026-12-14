@@ -12,6 +12,7 @@ Triển khai từng khối, mỗi khối có README riêng. Không commit `.env`
 | 4b | `notify/`: cảnh báo lớp 1 về kênh Teams, báo 24/7 (Telegram tuỳ chọn, dành cho lớp 2) | Có mã + test; cần `TEAMS_WEBHOOK_URL` |
 | 6 | `claude-ops/` + `CLAUDE.md` + `.claude/`: lớp 2, Claude Code thường trực trên VM, chat qua Telegram, lệnh có thay đổi phải bấm duyệt | Có mã + test; chưa cài |
 | 5 | `ticket-triage/`: tin -> ticket, giao việc, Jira, CSV | Chạy thật; giao việc để trống; Jira tắt |
+| 7 | `zalo-mcp/`: MCP server (POC) chỉ đọc SQLite của logger, cho AI agent ngoài lấy tin (cả tin mới gần realtime) qua Tailscale Funnel | Có mã + test; chưa cài |
 
 ## Kế hoạch hoàn thiện (việc còn lại, theo thứ tự đề xuất)
 1. **Xác nhận dữ liệu thật chảy**: SQLite có tin, `hermes-history/*.jsonl` được tạo, trỏ `ZALO_HISTORY_DIR` của ticket-triage vào đó.

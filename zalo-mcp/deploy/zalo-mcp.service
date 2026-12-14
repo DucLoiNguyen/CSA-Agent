@@ -1,0 +1,17 @@
+[Unit]
+Description=zalo-mcp (MCP server POC, chỉ đọc SQLite của zalo-logger, nghe 127.0.0.1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+# MCP_TOKEN và các biến khác (xem README). File này không nằm trong repo, quyền 600.
+EnvironmentFile=@HOME@/.config/zalo-mcp.env
+ExecStart=/bin/bash -lc 'source @HOME@/.nvm/nvm.sh; exec node src/server.js'
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
