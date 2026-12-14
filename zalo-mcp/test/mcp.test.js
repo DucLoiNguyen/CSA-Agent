@@ -15,6 +15,9 @@ const TOKEN = "test-token-0123456789abcdef";
 const T0 = Date.parse("2026-12-14T08:00:00+07:00");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zalo-mcp-"));
 const dbFile = path.join(dir, "zalo-logs.db");
+const mediaDir = path.join(dir, "media");
+// PNG 1x1 hợp lệ
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 function makeDb() {
   const db = new Database(dbFile);
@@ -23,6 +26,9 @@ function makeDb() {
     CREATE TABLE groups (group_id TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE messages (group_id TEXT NOT NULL, msg_id TEXT NOT NULL, sender_id TEXT, sender_name TEXT,
       msg_type TEXT, content_json TEXT, ts INTEGER NOT NULL, recalled INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (group_id, msg_id));
+    CREATE TABLE media (group_id TEXT NOT NULL, msg_id TEXT NOT NULL, rel_path TEXT, status TEXT NOT NULL,
+      size INTEGER, error TEXT, attempts INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
       PRIMARY KEY (group_id, msg_id));`);
   const g = db.prepare("INSERT INTO groups VALUES (?, ?, 0)");
   g.run("111", "Khách hàng Quảng Ngãi");
@@ -38,6 +44,14 @@ function add(db, group, text, { ts = T0 + n * 60_000, type = "webchat", recalled
   );
 }
 
+function media(db, group, msgId, relPath, status, content) {
+  if (content) {
+    fs.mkdirSync(path.dirname(path.join(mediaDir, relPath)), { recursive: true });
+    fs.writeFileSync(path.join(mediaDir, relPath), content);
+  }
+  db.prepare("INSERT INTO media VALUES (?, ?, ?, ?, ?, NULL, 0, 0)").run(group, msgId, relPath, status, content?.length ?? null);
+}
+
 let writer;
 let store;
 before(() => {
@@ -48,8 +62,16 @@ before(() => {
   add(writer, "999", "Tin nội bộ hoá đơn");
   add(writer, "111", "tin đã thu hồi", { recalled: 1 });
   add(writer, "111", "", { type: "chat.undo" });
-  add(writer, "111", { title: "baocao.pdf", href: "https://x" }, { type: "share.file" });
-  store = openStore({ dbFile, timezone: TZ, hiddenGroups: ["999"] });
+  add(writer, "111", { title: "baocao.pdf", href: "https://x" }, { type: "share.file" }); // m7
+  add(writer, "111", { title: "", href: "https://x/a.png" }, { type: "chat.photo" }); // m8
+  add(writer, "222", { title: "chua-tai.docx", href: "https://x" }, { type: "share.file" }); // m9
+  add(writer, "999", { title: "noibo.pdf", href: "https://x" }, { type: "share.file" }); // m10
+  add(writer, "222", { title: "da-xoa.pdf", href: "https://x" }, { type: "share.file" }); // m11
+  media(writer, "111", "m7", "2026-12-14/KH/080600_baocao.pdf", "ok", Buffer.from("%PDF-1.4 giả"));
+  media(writer, "111", "m8", "2026-12-14/KH/080700_anh.png", "ok", PNG);
+  media(writer, "999", "m10", "2026-12-14/NB/080900_noibo.pdf", "ok", Buffer.from("bí mật"));
+  media(writer, "222", "m11", "2026-12-14/PC/081000_da-xoa.pdf", "ok", null);
+  store = openStore({ dbFile, mediaDir, timezone: TZ, hiddenGroups: ["999"] });
 });
 after(() => {
   store?.close();
@@ -73,7 +95,7 @@ describe("store", () => {
   test("list_groups ẩn nhóm nội bộ, không đếm tin hệ thống", () => {
     const gs = store.listGroups();
     assert.deepEqual(gs.map((g) => g.id).sort(), ["111", "222"]);
-    assert.equal(gs.find((g) => g.id === "111").message_count, 4);
+    assert.equal(gs.find((g) => g.id === "111").message_count, 5);
   });
 
   test("get_messages: phân trang, bỏ chat.undo, tin thu hồi bị che", () => {
@@ -83,7 +105,11 @@ describe("store", () => {
     const p2 = store.getMessages({ group: "111", from: "2026-12-14", to: "2026-12-14", limit: 2, cursor: p1.nextCursor });
     assert.deepEqual(p2.messages.map((m) => m.text), ["[Tin nhắn đã thu hồi]", "[Tập tin: baocao.pdf]"]);
     assert.equal(p2.messages[1].file_name, "baocao.pdf");
-    assert.equal(p2.nextCursor, null);
+    assert.deepEqual(p2.messages[1].attachment, { name: "baocao.pdf", size: Buffer.byteLength("%PDF-1.4 giả"), status: "ok" });
+    assert.ok(p2.nextCursor);
+    const p3 = store.getMessages({ group: "111", from: "2026-12-14", to: "2026-12-14", limit: 2, cursor: p2.nextCursor });
+    assert.deepEqual(p3.messages[0].attachment, { name: "anh.png", size: PNG.length, status: "ok" });
+    assert.equal(p3.nextCursor, null);
     assert.equal(p1.messages[0].time, "2026-12-14T08:00:00+07:00");
   });
 
@@ -116,6 +142,27 @@ describe("store", () => {
     const ro = new Database(dbFile, { readonly: true, fileMustExist: true });
     assert.throws(() => ro.exec("CREATE TABLE x (a)"), /readonly/);
     ro.close();
+  });
+});
+
+describe("tệp đính kèm", () => {
+  test("ok: có đường dẫn trong thư mục media, đúng mime", () => {
+    const a = store.getAttachment({ group: "111", msgId: "m7" });
+    assert.equal(a.status, "ok");
+    assert.equal(a.mime, "application/pdf");
+    assert.ok(a.file.startsWith(mediaDir));
+  });
+  test("chưa tải -> pending; tệp đã mất -> missing; không lộ nhóm ẩn", () => {
+    assert.equal(store.getAttachment({ group: "222", msgId: "m9" }).status, "pending");
+    assert.equal(store.getAttachment({ group: "222", msgId: "m9" }).file, null);
+    assert.equal(store.getAttachment({ group: "222", msgId: "m11" }).status, "missing");
+    assert.throws(() => store.getAttachment({ group: "999", msgId: "m10" }), /Không tìm thấy nhóm/);
+    assert.throws(() => store.getAttachment({ group: "111", msgId: "m1" }), /không có tệp/);
+  });
+  test("chặn rel_path thoát khỏi thư mục media", () => {
+    writer.prepare("UPDATE media SET rel_path = '../zalo-logs.db' WHERE msg_id = 'm7'").run();
+    assert.throws(() => store.getAttachment({ group: "111", msgId: "m7" }), /không hợp lệ/);
+    writer.prepare("UPDATE media SET rel_path = '2026-12-14/KH/080600_baocao.pdf' WHERE msg_id = 'm7'").run();
   });
 });
 
@@ -161,11 +208,35 @@ describe("HTTP + MCP client thật", () => {
   test("liệt kê tool và gọi list_groups, get_messages", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["get_messages", "get_new_messages", "list_groups", "search_messages"]);
+    assert.deepEqual(tools.map((t) => t.name).sort(), [
+      "get_attachment", "get_messages", "get_new_messages", "list_groups", "search_messages",
+    ]);
     const g = await client.callTool({ name: "list_groups", arguments: {} });
     assert.deepEqual(g.structuredContent.groups.map((x) => x.id).sort(), ["111", "222"]);
     const bad = await client.callTool({ name: "get_messages", arguments: { group: "999" } });
     assert.equal(bad.isError, true);
+    await client.close();
+  });
+
+  test("get_attachment: ảnh trả kèm nội dung, link tải dùng được, link sửa/hết hạn bị chặn", async () => {
+    const client = await connect();
+    const img = await client.callTool({ name: "get_attachment", arguments: { group: "111", msg_id: "m8" } });
+    assert.equal(img.content[1].type, "image");
+    assert.equal(img.content[1].mimeType, "image/png");
+    const pdf = await client.callTool({ name: "get_attachment", arguments: { group: "111", msg_id: "m7" } });
+    assert.equal(pdf.content.length, 1);
+    const url = pdf.structuredContent.download_url;
+    assert.ok(url.startsWith(`${base}/files/111/m7?`));
+    const r = await fetch(url);
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), "%PDF-1.4 giả");
+    assert.match(r.headers.get("content-disposition"), /filename\*=UTF-8''baocao\.pdf/);
+    assert.equal((await fetch(url.replace("/m7?", "/m8?"))).status, 403);
+    assert.equal((await fetch(url.replace(/exp=\d+/, "exp=1"))).status, 403);
+    assert.equal((await fetch(`${base}/files/111/m7`)).status, 403);
+    const pend = await client.callTool({ name: "get_attachment", arguments: { group: "222", msg_id: "m9" } });
+    assert.equal(pend.structuredContent.download_url, null);
+    assert.match(pend.structuredContent.note, /chưa tải/);
     await client.close();
   });
 
