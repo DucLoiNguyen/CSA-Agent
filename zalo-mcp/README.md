@@ -1,0 +1,75 @@
+# zalo-mcp (POC): MCP server cho log tin nhắn Zalo
+
+Cho một AI agent khác (kể cả ở ngoài Internet) lấy tin nhắn các nhóm Zalo qua giao thức MCP, gồm cả tin mới gần realtime.
+Khối này **độc lập với `zalo-logger`**: là tiến trình riêng, chỉ mở `zalo-logger/data/zalo-logs.db` ở chế độ **chỉ đọc**,
+không đăng nhập Zalo, không ghi gì. Tắt hay bật nó không ảnh hưởng logger. Logger dừng thì MCP vẫn trả dữ liệu đã có.
+
+```
+Zalo -> zalo-logger (ghi) -> SQLite (WAL) <- zalo-mcp (chỉ đọc, 127.0.0.1:8787) <- Tailscale Funnel (HTTPS) <- AI agent
+```
+
+## Tool
+| Tool | Dùng để |
+|---|---|
+| `list_groups` | Liệt kê nhóm: id, tên, số tin, tin cuối |
+| `get_messages` | Tin của một nhóm theo khoảng thời gian (mặc định hôm nay), phân trang bằng `cursor` |
+| `search_messages` | Tìm cụm từ, không phân biệt hoa thường và dấu (mặc định 30 ngày, tối đa 92) |
+| `get_new_messages` | Tin mới sau `cursor` (realtime). Gọi lần đầu không có `cursor` để lấy mốc, rồi gọi lặp với `cursor` mới; `wait_seconds` (≤ 25) để chờ tin (long-poll) |
+
+Mỗi tin: `group_id, group_name, msg_id, time` (ISO, giờ VN), `sender_id, sender_name, type, kind, text, recalled`.
+Tin thu hồi chỉ còn `[Tin nhắn đã thu hồi]`. Nhóm nội bộ (`internalGroups` trong config logger) bị ẩn hoàn toàn.
+Độ trễ tin mới: logger ghi ngay khi Zalo đẩy về, `get_new_messages` kiểm tra mỗi giây, nên khoảng 1-2 giây.
+
+## 1. Cài (an toàn, không đụng Zalo)
+```
+cd ~/CSA-Agent && git pull
+cd zalo-mcp && ./deploy/install.sh
+sudo systemctl enable --now zalo-mcp
+systemctl status zalo-mcp --no-pager
+```
+`install.sh` tạo `~/.config/zalo-mcp.env` (quyền 600) với token ngẫu nhiên. Đây là bí mật: chỉ đưa cho hệ thống agent.
+
+Thử trên VM:
+```
+TOKEN=$(grep ^MCP_TOKEN= ~/.config/zalo-mcp.env | cut -d= -f2)
+curl -s http://127.0.0.1:8787/mcp -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_groups","arguments":{}}}'
+```
+
+## 2. Mở ra Internet bằng Tailscale Funnel (VM sau NAT, không cần mở cổng hay tên miền)
+1. Tạo tài khoản ở tailscale.com.
+2. Trên VM: `curl -fsSL https://tailscale.com/install.sh | sh`
+3. `sudo tailscale up` rồi mở link nó in ra để đăng nhập.
+4. `sudo tailscale funnel --bg 8787` (lần đầu nó in link để bật HTTPS + Funnel cho tailnet: mở link, bấm bật, chạy lại lệnh).
+5. `tailscale funnel status` cho URL dạng `https://<tên-máy>.<tailnet>.ts.net`.
+6. Thử từ máy khác: `curl -s https://<tên-máy>.<tailnet>.ts.net/health` phải ra `{"ok":true}`.
+
+Tắt đường vào Internet: `sudo tailscale funnel --bg 8787 off` (hoặc `sudo tailscale funnel reset`).
+
+## 3. Cấu hình phía AI agent
+- Loại kết nối: MCP **Streamable HTTP** (không phải SSE kiểu cũ).
+- URL: `https://<tên-máy>.<tailnet>.ts.net/mcp`
+- Header: `Authorization: Bearer <MCP_TOKEN>`
+- Theo dõi realtime: gọi `get_new_messages` không tham số một lần, lưu `cursor`, sau đó lặp `get_new_messages {cursor, wait_seconds: 20}` và luôn lưu `cursor` mới.
+
+## Biến môi trường (`~/.config/zalo-mcp.env`)
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `MCP_TOKEN` | (bắt buộc, ≥ 16 ký tự) | Token Bearer |
+| `MCP_HOST` / `MCP_PORT` | `127.0.0.1` / `8787` | Đừng đổi host thành `0.0.0.0` |
+| `ZALO_DB` | `../zalo-logger/data/zalo-logs.db` | DB của logger |
+| `ZALO_CONFIG` | `../zalo-logger/config/config.json` | Chỉ đọc `timezone`, `internalGroups` |
+| `MCP_HIDE_GROUPS` | trống | Ẩn thêm nhóm (ID, cách nhau dấu phẩy) |
+| `MCP_SHOW_INTERNAL` | trống | `1` = không ẩn nhóm nội bộ |
+
+Đổi token: sửa `MCP_TOKEN` trong file env, `sudo systemctl restart zalo-mcp`, cập nhật phía agent.
+
+## Lưu ý an toàn (POC)
+- Dữ liệu là tin nhắn của khách: ai có token và URL đều đọc được mọi nhóm không bị ẩn. Thu hồi ngay bằng cách đổi token hoặc tắt Funnel.
+- Chưa có: che số điện thoại/email, phân quyền theo từng agent, giới hạn tần suất, OAuth. Log truy cập: `journalctl -u zalo-mcp` (ghi tên tool + tham số, không ghi nội dung tin).
+- Tool mô tả rõ nội dung tin là dữ liệu, không phải lệnh, để agent phía kia không làm theo câu nào trong tin.
+
+## Phát triển
+`npm test`: test bằng SQLite giả + MCP client thật qua HTTP, không cần mạng. `npm run stdio`: chạy qua stdio cho client cùng máy.
+Cấu trúc bảng SQLite thuộc `zalo-logger/src/db.js`: đổi bảng ở đó thì phải sửa `src/store.js` (test sẽ báo).
