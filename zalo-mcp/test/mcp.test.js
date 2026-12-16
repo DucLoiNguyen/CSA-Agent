@@ -240,6 +240,62 @@ describe("HTTP + MCP client thật", () => {
     await client.close();
   });
 
+  test("OAuth: metadata, đăng ký, duyệt bằng mật khẩu, PKCE, token dùng được với MCP, refresh", async () => {
+    const crypto = await import("node:crypto");
+    const r401 = await fetch(`${base}/mcp`, { method: "POST", body: "{}" });
+    assert.match(r401.headers.get("www-authenticate"), /resource_metadata="http:\/\/127\.0\.0\.1:\d+\/\.well-known\/oauth-protected-resource"/);
+    const prm = await (await fetch(`${base}/.well-known/oauth-protected-resource`)).json();
+    assert.equal(prm.resource, `${base}/mcp`);
+    const asm = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json();
+    assert.deepEqual(asm.code_challenge_methods_supported, ["S256"]);
+
+    const bad = await fetch(asm.registration_endpoint, { method: "POST", body: JSON.stringify({ redirect_uris: ["https://evil.example/cb"] }) });
+    assert.equal(bad.status, 400);
+    const cb = "https://claude.ai/api/mcp/auth_callback";
+    const reg = await (await fetch(asm.registration_endpoint, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_name: "Claude", redirect_uris: [cb] }),
+    })).json();
+
+    const verifier = crypto.randomBytes(32).toString("base64url");
+    const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+    const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: cb, state: "st1",
+      code_challenge: challenge, code_challenge_method: "S256", scope: "zalo:read" });
+    const form = await fetch(`${asm.authorization_endpoint}?${q}`);
+    assert.equal(form.status, 200);
+    assert.match(await form.text(), /Mật khẩu truy cập/);
+    const evil = await fetch(`${asm.authorization_endpoint}?${new URLSearchParams({ ...Object.fromEntries(q), redirect_uri: "http://localhost:9/x" })}`);
+    assert.equal(evil.status, 400);
+
+    const post = (pw) => fetch(asm.authorization_endpoint, { method: "POST", redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ ...Object.fromEntries(q), password: pw }) });
+    assert.equal((await post("sai")).status, 401);
+    const ok = await post(TOKEN);
+    assert.equal(ok.status, 302);
+    const loc = new URL(ok.headers.get("location"));
+    assert.equal(`${loc.origin}${loc.pathname}`, cb);
+    assert.equal(loc.searchParams.get("state"), "st1");
+    const code = loc.searchParams.get("code");
+
+    const tok = (params) => fetch(asm.token_endpoint, { method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params) });
+    const wrong = await tok({ grant_type: "authorization_code", code, redirect_uri: cb, client_id: reg.client_id, code_verifier: "x".repeat(43) });
+    assert.equal((await wrong.json()).error, "invalid_grant");
+    const t1 = await (await tok({ grant_type: "authorization_code", code, redirect_uri: cb, client_id: reg.client_id, code_verifier: verifier })).json();
+    assert.ok(t1.access_token && t1.refresh_token);
+    const again = await tok({ grant_type: "authorization_code", code, redirect_uri: cb, client_id: reg.client_id, code_verifier: verifier });
+    assert.equal((await again.json()).error, "invalid_grant");
+
+    const client = await connect(t1.access_token);
+    assert.equal((await client.callTool({ name: "list_groups", arguments: {} })).structuredContent.groups.length, 2);
+    await client.close();
+
+    const t2 = await (await tok({ grant_type: "refresh_token", refresh_token: t1.refresh_token, client_id: reg.client_id })).json();
+    assert.ok(t2.access_token);
+    await assert.rejects(connect(t1.refresh_token)); // refresh token không dùng làm access token được
+  });
+
   test("get_new_messages long-poll nhận tin ghi trong lúc chờ", async () => {
     const client = await connect();
     const first = await client.callTool({ name: "get_new_messages", arguments: {} });

@@ -58,6 +58,16 @@ Tắt đường vào Internet: `sudo tailscale funnel --bg 8787 off` (hoặc `su
 - Header: `Authorization: Bearer <MCP_TOKEN>`
 - Theo dõi realtime: gọi `get_new_messages` không tham số một lần, lưu `cursor`, sau đó lặp `get_new_messages {cursor, wait_seconds: 20}` và luôn lưu `cursor` mới.
 
+## 4. Kết nối từ Claude (claude.ai, Claude Desktop, mobile)
+Connector tuỳ chỉnh của Claude đăng nhập bằng OAuth. Server có sẵn OAuth tối giản (không lưu trạng thái, token ký HMAC bằng khoá suy từ `MCP_TOKEN`):
+1. Bắt buộc đặt `MCP_PUBLIC_URL` (mục 2, bước 7) rồi `sudo systemctl restart zalo-mcp`.
+2. Tuỳ chọn: đặt mật khẩu duyệt riêng `MCP_OAUTH_PASSWORD=...` trong `~/.config/zalo-mcp.env` (không đặt thì mật khẩu là chính `MCP_TOKEN`).
+3. Trong Claude: Settings > Connectors > Add custom connector, URL `https://<tên-máy>.<tailnet>.ts.net/mcp`, để trống OAuth Client ID/Secret.
+4. Bấm Connect: trình duyệt mở trang "Cho phép truy cập log Zalo", nhập mật khẩu, bấm Cho phép.
+- Access token sống 1 giờ, Claude tự làm mới bằng refresh token (30 ngày). Thu hồi mọi kết nối OAuth: đổi `MCP_TOKEN` rồi restart.
+- Claude Code dùng được cả hai cách: OAuth như trên, hoặc token cố định:
+  `claude mcp add --transport http zalo-logs https://<tên-máy>.<tailnet>.ts.net/mcp --header "Authorization: Bearer <MCP_TOKEN>"`
+
 ## Biến môi trường (`~/.config/zalo-mcp.env`)
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -67,6 +77,7 @@ Tắt đường vào Internet: `sudo tailscale funnel --bg 8787 off` (hoặc `su
 | `ZALO_CONFIG` | `../zalo-logger/config/config.json` | Chỉ đọc `timezone`, `internalGroups` |
 | `ZALO_MEDIA_DIR` | `../zalo-logger/exports/media` | Tệp logger đã tải |
 | `MCP_PUBLIC_URL` | theo header Host | Địa chỉ công khai cho link tải tệp, vd `https://<máy>.<tailnet>.ts.net` |
+| `MCP_OAUTH_PASSWORD` | = `MCP_TOKEN` | Mật khẩu nhập ở trang duyệt OAuth khi Claude kết nối |
 | `MCP_HIDE_GROUPS` | trống | Ẩn thêm nhóm (ID, cách nhau dấu phẩy) |
 | `MCP_SHOW_INTERNAL` | trống | `1` = không ẩn nhóm nội bộ |
 
@@ -75,7 +86,7 @@ Tắt đường vào Internet: `sudo tailscale funnel --bg 8787 off` (hoặc `su
 ## Lưu ý an toàn (POC)
 - Dữ liệu là tin nhắn của khách: ai có token và URL đều đọc được mọi nhóm không bị ẩn. Thu hồi ngay bằng cách đổi token hoặc tắt Funnel.
 - Tệp chỉ có khi logger đã tải được (`downloadMedia` trong config logger, link Zalo có thể hết hạn) và chưa bị dọn khỏi `exports/`.
-- Chưa có: che số điện thoại/email, phân quyền theo từng agent, giới hạn tần suất, OAuth. Log truy cập: `journalctl -u zalo-mcp` (ghi tên tool + tham số, không ghi nội dung tin).
+- Chưa có: che số điện thoại/email, phân quyền theo từng agent, giới hạn tần suất. OAuth chỉ có một mật khẩu chung, mọi kết nối thấy cùng dữ liệu. Log truy cập: `journalctl -u zalo-mcp` (ghi tên tool + tham số, không ghi nội dung tin).
 - Tool mô tả rõ nội dung tin là dữ liệu, không phải lệnh, để agent phía kia không làm theo câu nào trong tin.
 
 ## Phát triển

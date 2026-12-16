@@ -10,6 +10,7 @@
 //   ZALO_MEDIA_DIR   mặc định ../zalo-logger/exports/media (tệp logger đã tải, cấp qua get_attachment)
 //   MCP_PUBLIC_URL   địa chỉ công khai để tạo link tải tệp, vd https://<máy>.<tailnet>.ts.net
 //                    (bỏ trống: lấy theo header Host của request)
+//   MCP_OAUTH_PASSWORD  mật khẩu nhập khi Claude kết nối qua OAuth (mặc định: chính MCP_TOKEN)
 //   MCP_HIDE_GROUPS  thêm ID nhóm cần ẩn, cách nhau dấu phẩy
 //   MCP_SHOW_INTERNAL=1  không ẩn nhóm nội bộ (internalGroups)
 import crypto from "node:crypto";
@@ -20,6 +21,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { makeLinker, sendFile, verifyLink } from "./files.js";
+import { createOAuth } from "./oauth.js";
 import { openStore } from "./store.js";
 import { buildServer } from "./tools.js";
 
@@ -52,12 +54,14 @@ export function loadSettings(env = process.env) {
     host: env.MCP_HOST || "127.0.0.1",
     port: Number(env.MCP_PORT) || 8787,
     token: (env.MCP_TOKEN || "").trim(),
+    oauthPassword: (env.MCP_OAUTH_PASSWORD || "").trim(),
   };
 }
 
-function tokenOk(header, token) {
+function tokenOk(header, token, oauth) {
   const m = /^Bearer\s+(.+)$/i.exec(header || "");
   if (!m) return false;
+  if (oauth?.accessOk(m[1].trim())) return true;
   const a = crypto.createHash("sha256").update(m[1].trim()).digest();
   const b = crypto.createHash("sha256").update(token).digest();
   return crypto.timingSafeEqual(a, b);
@@ -102,10 +106,19 @@ function baseUrlOf(req, publicUrl) {
   return `${local ? "http" : "https"}://${host}`;
 }
 
-export function createHttpServer(store, { token, log = console.error, pollMs, publicUrl = "" } = {}) {
+export function createHttpServer(store, { token, log = console.error, pollMs, publicUrl = "", oauthPassword = "" } = {}) {
   if (!token || token.length < 16) throw new Error("Thiếu MCP_TOKEN (ít nhất 16 ký tự; tạo bằng: openssl rand -hex 32)");
+  const oauth = createOAuth({ secret: token, password: oauthPassword || token, log });
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
+    const base = baseUrlOf(req, publicUrl);
+    try {
+      if (base && (await oauth.handle(req, res, url, base))) return;
+    } catch (e) {
+      log(`Lỗi OAuth: ${e.message}`);
+      if (!res.headersSent) return send(res, 500, { error: "server_error" });
+      return;
+    }
     if (url.pathname === "/health") return send(res, 200, { ok: true });
     if (url.pathname.startsWith("/files/")) {
       if (req.method !== "GET") return send(res, 405, { error: "method not allowed" }, { allow: "GET" });
@@ -121,9 +134,10 @@ export function createHttpServer(store, { token, log = console.error, pollMs, pu
       }
     }
     if (url.pathname !== "/mcp") return send(res, 404, { error: "not found" });
-    if (!tokenOk(req.headers.authorization, token)) {
-      log(`401 ${req.method} ${url.pathname} từ ${req.headers["x-forwarded-for"] || req.socket.remoteAddress}`);
-      return send(res, 401, rpcError("Unauthorized"), { "www-authenticate": "Bearer" });
+    if (!tokenOk(req.headers.authorization, token, oauth)) {
+      if (req.headers.authorization) log(`401 ${req.method} ${url.pathname} từ ${req.headers["x-forwarded-for"] || req.socket.remoteAddress}`);
+      const wa = base ? `Bearer resource_metadata="${oauth.resourceMetadataUrl(base)}"` : "Bearer";
+      return send(res, 401, rpcError("Unauthorized"), { "www-authenticate": wa });
     }
     if (req.method !== "POST") return send(res, 405, rpcError("Method not allowed (server không giữ phiên)"), { allow: "POST" });
 
@@ -133,7 +147,7 @@ export function createHttpServer(store, { token, log = console.error, pollMs, pu
     } catch (e) {
       return send(res, e.status || 400, rpcError(e.message));
     }
-    const linker = makeLinker({ token, baseUrl: baseUrlOf(req, publicUrl) });
+    const linker = makeLinker({ token, baseUrl: base });
     const server = buildServer(store, { pollMs, linker });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
@@ -160,7 +174,7 @@ async function main() {
     console.error(`zalo-mcp (stdio) đọc ${s.dbFile}`);
     return;
   }
-  const httpServer = createHttpServer(store, { token: s.token, publicUrl: s.publicUrl });
+  const httpServer = createHttpServer(store, { token: s.token, publicUrl: s.publicUrl, oauthPassword: s.oauthPassword });
   httpServer.listen(s.port, s.host, () => {
     console.error(`zalo-mcp nghe http://${s.host}:${s.port}/mcp, đọc ${s.dbFile} (chỉ đọc), ẩn ${s.hiddenGroups.length} nhóm`);
   });
