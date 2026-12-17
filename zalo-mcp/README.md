@@ -15,8 +15,11 @@ Zalo -> zalo-logger (ghi) -> SQLite (WAL) <- zalo-mcp (chỉ đọc, 127.0.0.1:8
 | `get_messages` | Tin của một nhóm theo khoảng thời gian (mặc định hôm nay), phân trang bằng `cursor` |
 | `search_messages` | Tìm cụm từ, không phân biệt hoa thường và dấu (mặc định 30 ngày, tối đa 92) |
 | `get_new_messages` | Tin mới sau `cursor` (realtime). Gọi lần đầu không có `cursor` để lấy mốc, rồi gọi lặp với `cursor` mới; `wait_seconds` (≤ 25) để chờ tin (long-poll) |
+| `get_attachment` | Tệp/ảnh/video logger đã tải (`exports/media`) của một tin: thông tin tệp + `download_url` có hạn 1 giờ; ảnh ≤ 5 MB trả kèm nội dung để model xem |
 
 Mỗi tin: `group_id, group_name, msg_id, time` (ISO, giờ VN), `sender_id, sender_name, type, kind, text, recalled`.
+Tin ảnh/file/video có thêm `attachment {name, size, status}`; `status: ok` thì lấy tệp bằng `get_attachment`.
+Link tải `/files/<nhóm>/<tin>?exp=..&sig=..` ký HMAC bằng khoá suy từ `MCP_TOKEN` (đổi token là mọi link cũ chết), không cần header.
 Tin thu hồi chỉ còn `[Tin nhắn đã thu hồi]`. Nhóm nội bộ (`internalGroups` trong config logger) bị ẩn hoàn toàn.
 Độ trễ tin mới: logger ghi ngay khi Zalo đẩy về, `get_new_messages` kiểm tra mỗi giây, nên khoảng 1-2 giây.
 
@@ -45,6 +48,8 @@ curl -s http://127.0.0.1:8787/mcp -H "Authorization: Bearer $TOKEN" \
 5. `tailscale funnel status` cho URL dạng `https://<tên-máy>.<tailnet>.ts.net`.
 6. Thử từ máy khác: `curl -s https://<tên-máy>.<tailnet>.ts.net/health` phải ra `{"ok":true}`.
 
+7. Đặt địa chỉ công khai để link tải tệp đúng: `echo 'MCP_PUBLIC_URL=https://<tên-máy>.<tailnet>.ts.net' >> ~/.config/zalo-mcp.env && sudo systemctl restart zalo-mcp`.
+
 Tắt đường vào Internet: `sudo tailscale funnel --bg 8787 off` (hoặc `sudo tailscale funnel reset`).
 
 ## 3. Cấu hình phía AI agent
@@ -60,6 +65,8 @@ Tắt đường vào Internet: `sudo tailscale funnel --bg 8787 off` (hoặc `su
 | `MCP_HOST` / `MCP_PORT` | `127.0.0.1` / `8787` | Đừng đổi host thành `0.0.0.0` |
 | `ZALO_DB` | `../zalo-logger/data/zalo-logs.db` | DB của logger |
 | `ZALO_CONFIG` | `../zalo-logger/config/config.json` | Chỉ đọc `timezone`, `internalGroups` |
+| `ZALO_MEDIA_DIR` | `../zalo-logger/exports/media` | Tệp logger đã tải |
+| `MCP_PUBLIC_URL` | theo header Host | Địa chỉ công khai cho link tải tệp, vd `https://<máy>.<tailnet>.ts.net` |
 | `MCP_HIDE_GROUPS` | trống | Ẩn thêm nhóm (ID, cách nhau dấu phẩy) |
 | `MCP_SHOW_INTERNAL` | trống | `1` = không ẩn nhóm nội bộ |
 
@@ -67,6 +74,7 @@ Tắt đường vào Internet: `sudo tailscale funnel --bg 8787 off` (hoặc `su
 
 ## Lưu ý an toàn (POC)
 - Dữ liệu là tin nhắn của khách: ai có token và URL đều đọc được mọi nhóm không bị ẩn. Thu hồi ngay bằng cách đổi token hoặc tắt Funnel.
+- Tệp chỉ có khi logger đã tải được (`downloadMedia` trong config logger, link Zalo có thể hết hạn) và chưa bị dọn khỏi `exports/`.
 - Chưa có: che số điện thoại/email, phân quyền theo từng agent, giới hạn tần suất, OAuth. Log truy cập: `journalctl -u zalo-mcp` (ghi tên tool + tham số, không ghi nội dung tin).
 - Tool mô tả rõ nội dung tin là dữ liệu, không phải lệnh, để agent phía kia không làm theo câu nào trong tin.
 

@@ -7,6 +7,9 @@
 //   MCP_PORT         mặc định 8787
 //   ZALO_DB          mặc định ../zalo-logger/data/zalo-logs.db
 //   ZALO_CONFIG      mặc định ../zalo-logger/config/config.json (chỉ đọc timezone, internalGroups)
+//   ZALO_MEDIA_DIR   mặc định ../zalo-logger/exports/media (tệp logger đã tải, cấp qua get_attachment)
+//   MCP_PUBLIC_URL   địa chỉ công khai để tạo link tải tệp, vd https://<máy>.<tailnet>.ts.net
+//                    (bỏ trống: lấy theo header Host của request)
 //   MCP_HIDE_GROUPS  thêm ID nhóm cần ẩn, cách nhau dấu phẩy
 //   MCP_SHOW_INTERNAL=1  không ẩn nhóm nội bộ (internalGroups)
 import crypto from "node:crypto";
@@ -16,6 +19,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { makeLinker, sendFile, verifyLink } from "./files.js";
 import { openStore } from "./store.js";
 import { buildServer } from "./tools.js";
 
@@ -41,6 +45,8 @@ export function loadSettings(env = process.env) {
   if (env.MCP_SHOW_INTERNAL !== "1") for (const id of cfg.internalGroups ?? []) hidden.add(String(id));
   return {
     dbFile,
+    mediaDir: path.resolve(ROOT, env.ZALO_MEDIA_DIR || "../zalo-logger/exports/media"),
+    publicUrl: (env.MCP_PUBLIC_URL || "").trim(),
     timezone: cfg.timezone || "Asia/Ho_Chi_Minh",
     hiddenGroups: [...hidden],
     host: env.MCP_HOST || "127.0.0.1",
@@ -87,11 +93,33 @@ function readJson(req) {
 }
 
 /** HTTP server không giữ phiên: mỗi POST /mcp một McpServer + transport mới. */
-export function createHttpServer(store, { token, log = console.error, pollMs } = {}) {
+/** Địa chỉ công khai cho link tải: MCP_PUBLIC_URL, hoặc theo Host của request (Funnel giữ nguyên Host). */
+function baseUrlOf(req, publicUrl) {
+  if (publicUrl) return publicUrl;
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) return null;
+  const local = /^(127\.0\.0\.1|localhost)(:|$)/.test(host);
+  return `${local ? "http" : "https"}://${host}`;
+}
+
+export function createHttpServer(store, { token, log = console.error, pollMs, publicUrl = "" } = {}) {
   if (!token || token.length < 16) throw new Error("Thiếu MCP_TOKEN (ít nhất 16 ký tự; tạo bằng: openssl rand -hex 32)");
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     if (url.pathname === "/health") return send(res, 200, { ok: true });
+    if (url.pathname.startsWith("/files/")) {
+      if (req.method !== "GET") return send(res, 405, { error: "method not allowed" }, { allow: "GET" });
+      const ok = verifyLink(url, token);
+      if (!ok) return send(res, 403, { error: "Link không hợp lệ hoặc đã hết hạn: gọi lại get_attachment" });
+      try {
+        const att = store.getAttachment({ group: ok.groupId, msgId: ok.msgId });
+        if (!att.file) return send(res, 404, { error: `Không có tệp (${att.status})` });
+        log(`file ${ok.groupId}/${ok.msgId} ${att.size}B`);
+        return sendFile(res, att);
+      } catch (e) {
+        return send(res, 404, { error: e.message });
+      }
+    }
     if (url.pathname !== "/mcp") return send(res, 404, { error: "not found" });
     if (!tokenOk(req.headers.authorization, token)) {
       log(`401 ${req.method} ${url.pathname} từ ${req.headers["x-forwarded-for"] || req.socket.remoteAddress}`);
@@ -105,7 +133,8 @@ export function createHttpServer(store, { token, log = console.error, pollMs } =
     } catch (e) {
       return send(res, e.status || 400, rpcError(e.message));
     }
-    const server = buildServer(store, { pollMs });
+    const linker = makeLinker({ token, baseUrl: baseUrlOf(req, publicUrl) });
+    const server = buildServer(store, { pollMs, linker });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
       transport.close().catch(() => {});
@@ -127,11 +156,11 @@ async function main() {
   const s = loadSettings();
   const store = openStore(s);
   if (process.argv.includes("--stdio")) {
-    await buildServer(store).connect(new StdioServerTransport());
+    await buildServer(store, { linker: makeLinker({ token: s.token, baseUrl: s.publicUrl }) }).connect(new StdioServerTransport());
     console.error(`zalo-mcp (stdio) đọc ${s.dbFile}`);
     return;
   }
-  const httpServer = createHttpServer(store, { token: s.token });
+  const httpServer = createHttpServer(store, { token: s.token, publicUrl: s.publicUrl });
   httpServer.listen(s.port, s.host, () => {
     console.error(`zalo-mcp nghe http://${s.host}:${s.port}/mcp, đọc ${s.dbFile} (chỉ đọc), ẩn ${s.hiddenGroups.length} nhóm`);
   });

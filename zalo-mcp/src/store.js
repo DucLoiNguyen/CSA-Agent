@@ -1,13 +1,28 @@
 // Truy vấn CHỈ ĐỌC vào SQLite của zalo-logger. Không bao giờ ghi, không tạo bảng, không đổi pragma.
 // Logger (zalo-logger) là nơi duy nhất ghi DB; SQLite chạy WAL nên đọc song song an toàn.
+import fs from "node:fs";
+import path from "node:path";
 import Database from "better-sqlite3";
 import { addDays, describe, parseDay, startOfDay, zonedParts } from "../../zalo-logger/src/format.js";
+import { MEDIA_TYPES } from "../../zalo-logger/src/media.js";
 
 // Tin hệ thống của thao tác thu hồi/xoá: trạng thái đã nằm ở cột recalled (giống export-hermes).
 const SKIP_TYPES = ["chat.undo", "chat.delete"];
 const SKIP_SQL = SKIP_TYPES.map((t) => `'${t}'`).join(",");
 
 export const LIMITS = { messages: 500, search: 200, searchDays: 92 };
+
+const MIME = {
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
+  ".pdf": "application/pdf", ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xls": "application/vnd.ms-excel", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".txt": "text/plain", ".csv": "text/csv", ".zip": "application/zip", ".rar": "application/vnd.rar",
+  ".mp4": "video/mp4", ".mov": "video/quicktime",
+};
+export const mimeOf = (name) => MIME[path.extname(String(name)).toLowerCase()] || "application/octet-stream";
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -71,10 +86,13 @@ function parseContent(json) {
  * @param {object} o
  * @param {string} o.dbFile        đường dẫn zalo-logs.db
  * @param {string} [o.timezone]    múi giờ hiển thị
+ * @param {string} [o.mediaDir]   thư mục exports/media của logger (tệp đã tải)
  * @param {string[]} [o.hiddenGroups] ID nhóm không bao giờ trả ra (vd nhóm nội bộ CSA)
  */
-export function openStore({ dbFile, timezone = "Asia/Ho_Chi_Minh", hiddenGroups = [] }) {
+export function openStore({ dbFile, mediaDir = null, timezone = "Asia/Ho_Chi_Minh", hiddenGroups = [] }) {
   const db = new Database(dbFile, { readonly: true, fileMustExist: true });
+  const hasMedia = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media'").get();
+  const mediaRoot = mediaDir ? path.resolve(mediaDir) : null;
   const hidden = new Set(hiddenGroups.map(String));
   const tz = timezone;
 
@@ -95,14 +113,33 @@ export function openStore({ dbFile, timezone = "Asia/Ho_Chi_Minh", hiddenGroups 
       recalled: !!r.recalled,
     };
     if (d.fileName) m.file_name = d.fileName;
+    if (MEDIA_TYPES.includes(r.msgType)) {
+      // status: ok = đã tải, server cấp được tệp (get_attachment); pending = chưa tải; failed/skipped = không có tệp.
+      m.attachment = {
+        name: attachmentName(r.msgType, content, r.relPath),
+        size: r.mediaSize ?? null,
+        status: r.mediaStatus || "pending",
+      };
+    }
     return m;
   };
+
+  function attachmentName(msgType, content, relPath) {
+    const d = describe(msgType, content, false);
+    if (d.fileName) return d.fileName;
+    // Tên tệp đã lưu dạng <HHmmss>_<tên>: bỏ tiền tố giờ.
+    if (relPath) return path.posix.basename(relPath).replace(/^\d{6}_/, "");
+    return msgType === "chat.photo" ? "anh.jpg" : msgType === "chat.video.msg" ? "video.mp4" : "tep";
+  }
 
   const SELECT = `
     SELECT m.rowid AS rid, m.group_id AS groupId, g.name AS groupName, m.msg_id AS msgId,
            m.sender_id AS senderId, m.sender_name AS senderName, m.msg_type AS msgType,
-           m.content_json AS contentJson, m.ts, m.recalled
-      FROM messages m LEFT JOIN groups g ON g.group_id = m.group_id`;
+           m.content_json AS contentJson, m.ts, m.recalled,
+           ${hasMedia ? "d.rel_path" : "NULL"} AS relPath, ${hasMedia ? "d.status" : "NULL"} AS mediaStatus,
+           ${hasMedia ? "d.size" : "NULL"} AS mediaSize
+      FROM messages m LEFT JOIN groups g ON g.group_id = m.group_id
+      ${hasMedia ? "LEFT JOIN media d ON d.group_id = m.group_id AND d.msg_id = m.msg_id" : ""}`;
 
   const allGroups = () =>
     db
@@ -226,6 +263,32 @@ export function openStore({ dbFile, timezone = "Asia/Ho_Chi_Minh", hiddenGroups 
         .map(toMessage);
       const newRid = rows.length ? rows.at(-1).rid : Math.min(Number(rid), maxRowid);
       return { messages: msgs, cursor: encodeCursor({ rid: newRid }), hasMore: rows.length === n };
+    },
+
+    /**
+     * Tệp đính kèm của một tin (đã được logger tải về exports/media). Nhóm ẩn coi như không có.
+     * Trả { group_id, msg_id, name, mime, size, status, file } với file = đường dẫn tuyệt đối hoặc null.
+     */
+    getAttachment({ group, msgId }) {
+      const g = resolveGroup(group);
+      const r = db.prepare(`${SELECT} WHERE m.group_id = ? AND m.msg_id = ?`).get(String(g.id), String(msgId));
+      if (!r) throw new Error(`Không có tin ${msgId} trong nhóm ${g.name}`);
+      if (!MEDIA_TYPES.includes(r.msgType)) throw new Error(`Tin ${msgId} không có tệp đính kèm (loại ${r.msgType})`);
+      if (r.recalled) throw new Error(`Tin ${msgId} đã bị thu hồi`);
+      const name = attachmentName(r.msgType, parseContent(r.contentJson), r.relPath);
+      const out = { group_id: String(g.id), msg_id: r.msgId, name, mime: mimeOf(name), size: r.mediaSize ?? null,
+        status: r.mediaStatus || "pending", file: null };
+      if (out.status !== "ok" || !r.relPath || !mediaRoot) return out;
+      const abs = path.resolve(mediaRoot, ...String(r.relPath).split("/"));
+      if (!abs.startsWith(mediaRoot + path.sep)) throw new Error("Đường dẫn tệp không hợp lệ");
+      let st;
+      try {
+        st = fs.statSync(abs);
+      } catch {
+        return { ...out, status: "missing" }; // đã bị dọn khỏi exports/ hoặc chưa đồng bộ
+      }
+      if (!st.isFile() || st.size === 0) return { ...out, status: "missing" };
+      return { ...out, size: st.size, file: abs };
     },
 
     close: () => db.close(),
