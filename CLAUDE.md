@@ -16,7 +16,7 @@ Bạn là **lớp 2** của agent giám sát CSA: Claude Code chạy thường t
 | `zalo-logger` (Node, zca-js, SQLite) | systemd hệ thống, `Restart=always`, mã 3 = hết phiên (không chạy lại) | `systemctl status zalo-logger` |
 | export-hermes (SQLite -> `hermes-history/*.jsonl`) | `zalo-export.timer` | `journalctl -u zalo-export -n 30 --no-pager` |
 | `zalo-mcp` (MCP server POC, chỉ đọc SQLite, 127.0.0.1:8787, ra Internet qua Tailscale Funnel) | `zalo-mcp.service` | `systemctl status zalo-mcp`, `curl -s 127.0.0.1:8787/health` |
-| `9router` (proxy AI, CHỈ 127.0.0.1:20128) | `9router.service` | `./9router/check.sh` |
+| `9router` (proxy AI, CHỈ 127.0.0.1:20128; từ xa chỉ qua `tailscale serve` :8443 trong tailnet, không Funnel) | `9router.service` | `./9router/check.sh` |
 | Hermes gateway + cron `ticket-run`, `ticket-jira` | systemd **--user** `hermes-gateway` | `hermes -p ticket cron list` |
 | Lớp 1: `health/health.sh` (báo Teams 24/7) | timer **--user** `csa-health.timer` mỗi 5 phút | `./health/health.sh status` |
 | Lớp 2: bạn | systemd **--user** `csa-claude` (tmux), làm mới phiên 4h sáng | `claude-ops/README.md` |
