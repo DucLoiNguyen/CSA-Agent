@@ -8,8 +8,6 @@ Tải file Excel lịch trực từ SharePoint (rclone), tìm người trực, �
 
 Tin liệt kê cả ba ca trong ngày; ca trống ghi "chưa có người trực".
 
-Giờ ca trong tin: ca 1 7h-12h, ca 2 13h30-18h, ca 3 18h-24h. Giờ này đặt ở `SHIFT_LABELS` trong `duty_reminder.py`, không lấy từ file (file đang ghi ca chiều 12h-18h).
-
 ## File Excel
 Đọc đúng bố cục của `Lich_truc_OT.xlsx`:
 - Sheet `DangKy`: mỗi tuần một khối, dòng đầu có ô `Ca` và 7 ô ngày, bên dưới là `Sáng`/`Chiều`/`Tối`. Dòng `Âm lịch` được bỏ qua. Một ô nhiều người thì cách nhau bằng dấu phẩy.

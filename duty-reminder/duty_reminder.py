@@ -37,8 +37,6 @@ import teams_notify  # noqa: E402
 
 WEEKDAYS = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")
 PEOPLE_SHEET = "DanhMuc"
-# Giờ ca do nhóm chốt, dùng thay cho giờ ghi trong file (file ghi ca chiều 12h-18h). Ca lạ thì lấy theo file.
-SHIFT_LABELS = {"sang": "Ca 1 sáng (7h-12h)", "chieu": "Ca 2 chiều (13h30-18h)", "toi": "Ca 3 tối (18h-24h)"}
 NAME_SPLIT = re.compile(r"[\n,;/&+]|\s+và\s+")
 
 
@@ -48,7 +46,7 @@ class DutyError(Exception):
 
 @dataclass(frozen=True)
 class Shift:
-    label: str                 # "Ca 1 sáng (7h-12h)"
+    label: str                 # "Sáng (7h-12h)"
     people: tuple[str, ...]    # rỗng = chưa có ai đăng ký
 
 
@@ -92,9 +90,8 @@ def read_days(ws) -> dict[date, list[Shift]]:
         if not (columns and name):
             continue
         hours = tidy(row[ca_col] or "")
-        label = SHIFT_LABELS.get(fold(name)) or (f"{name} ({hours})" if hours else name)
         for col, day in columns.items():
-            days[day].append(Shift(label, split_names(row[col])))
+            days[day].append(Shift(f"{name} ({hours})" if hours else name, split_names(row[col])))
     return days
 
 

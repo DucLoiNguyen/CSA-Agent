@@ -62,7 +62,7 @@ class ReadTest(unittest.TestCase):
     def test_doc_khoi_tuan(self):
         make_book(self.xlsx)
         got = dr.read_schedule(self.xlsx, "DangKy")
-        self.assertEqual(got.days[THU], [dr.Shift("Ca 1 sáng (7h-12h)", ("A",)), dr.Shift("Ca 2 chiều (13h30-18h)", ("B", "C")), dr.Shift("Ca 3 tối (18h-24h)", ())])
+        self.assertEqual(got.days[THU], [dr.Shift("Sáng (7h-12h)", ("A",)), dr.Shift("Chiều (12h-18h)", ("B", "C")), dr.Shift("Tối (18h-24h)", ())])
         self.assertEqual([s.people for s in got.days[date(2027, 1, 3)]], [(), (), ()])
         self.assertEqual(len(got.days), 14)
         self.assertEqual(got.ids, {"A": "ANV", "B": "BT"})
@@ -128,7 +128,7 @@ class RemindTest(unittest.TestCase):
         card = Handler.got[0][1]["attachments"][0]["content"]
         self.assertIn("hôm nay, thứ Năm 24/12/2026", card["body"][0]["text"])
         self.assertEqual([b["text"] for b in card["body"][1:]],
-                         ["Ca 1 sáng (7h-12h): <at>A</at>", "Ca 2 chiều (13h30-18h): <at>B</at>, C", "Ca 3 tối (18h-24h): chưa có người trực"])
+                         ["Sáng (7h-12h): <at>A</at>", "Chiều (12h-18h): <at>B</at>, C", "Tối (18h-24h): chưa có người trực"])
         # A lấy ID từ DanhMuc, B lấy từ file người (ưu tiên hơn), C không có email nên không tag
         self.assertEqual([(e["text"], e["mentioned"]["id"]) for e in card["msteams"]["entities"]],
                          [("<at>A</at>", "ANV@x.vn"), ("<at>B</at>", "khac@x.vn")])
