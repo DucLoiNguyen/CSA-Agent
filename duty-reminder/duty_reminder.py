@@ -8,7 +8,8 @@
 
 Cấu hình bằng biến môi trường (~/.config/ticket-triage.env), xem duty-reminder/README.md:
   DUTY_CLIENT_ID, DUTY_TENANT_ID   mã ứng dụng và mã tổ chức trên Microsoft Entra
-  DUTY_FILE_URL                    link SharePoint của file lịch  (hoặc DUTY_FILE=<file trên máy>, để thử)
+  DUTY_ONEDRIVE_PATH               file lịch trong OneDrive của tài khoản đăng nhập, vd "Lich truc/Lich_truc_OT.xlsx" (ưu tiên)
+  DUTY_FILE_URL                    hoặc link chia sẻ của file lịch  (hoặc DUTY_FILE=<file trên máy>, để thử)
   DUTY_SHEET                       tuỳ chọn, mặc định DangKy
   DUTY_WEBHOOKS                    tuỳ chọn, mặc định ~/.config/csa-duty-webhooks.json: {"tên trên lịch": "URL webhook"} (bí mật)
 Lỗi và ca trống báo qua notify/notify.py (kênh cảnh báo của lớp 1, nếu có) và ghi vào journal.
@@ -37,6 +38,7 @@ import teams_notify  # noqa: E402
 from graph import Graph, GraphError  # noqa: E402
 
 WEEKDAYS = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")
+COPY_MAX_HOURS = 24  # flow chép file vào OneDrive chạy mỗi 15 phút; cũ hơn mức này thì báo
 NAME_SPLIT = re.compile(r"[\n,;/&+]|\s+và\s+")
 
 
@@ -171,13 +173,18 @@ def load_schedule() -> Schedule:
     local = os.environ.get("DUTY_FILE", "").strip()
     if local:
         return read_schedule(Path(local), sheet)
-    url = os.environ.get("DUTY_FILE_URL", "").strip()
-    if not url:
-        raise DutyError("chưa đặt DUTY_FILE_URL (xem duty-reminder/README.md)")
+    mine, url = os.environ.get("DUTY_ONEDRIVE_PATH", "").strip(), os.environ.get("DUTY_FILE_URL", "").strip()
+    if not (mine or url):
+        raise DutyError("chưa đặt DUTY_ONEDRIVE_PATH hoặc DUTY_FILE_URL (xem duty-reminder/README.md)")
     good, fresh = state_dir() / "lich-truc.xlsx", state_dir() / "lich-truc.new.xlsx"
     fresh.unlink(missing_ok=True)
     try:
-        Graph().download(url, fresh)
+        if mine:
+            age = Graph().download_mine(mine, fresh)
+            if age > COPY_MAX_HOURS:
+                alert(f"Bản sao lịch trong OneDrive đã {age:.0f} giờ chưa cập nhật, flow chép file có thể đã dừng.")
+        else:
+            Graph().download_shared(url, fresh)
         schedule = read_schedule(fresh, sheet)
         fresh.replace(good)
         return schedule

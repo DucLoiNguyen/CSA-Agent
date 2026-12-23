@@ -14,9 +14,10 @@ preflight() {
   chk() { if eval "$2" >/dev/null 2>&1; then echo "OK    $1"; else echo "THIẾU $1  -> $3"; rc=1; fi; }
   chk "python3-openpyxl" "python3 -c 'import openpyxl'" "sudo apt install python3-openpyxl"
   chk "linger (timer --user chạy khi chưa đăng nhập)" "loginctl show-user $USER -p Linger | grep -q yes" "sudo loginctl enable-linger $USER"
-  for v in DUTY_CLIENT_ID DUTY_TENANT_ID DUTY_FILE_URL; do
+  for v in DUTY_CLIENT_ID DUTY_TENANT_ID; do
     chk "$v" "grep -qE '^$v=.+' $env" "xem duty-reminder/README.md bước 3"
   done
+  chk "DUTY_ONEDRIVE_PATH hoặc DUTY_FILE_URL" "grep -qE '^DUTY_(ONEDRIVE_PATH|FILE_URL)=.+' $env" "xem duty-reminder/README.md bước 3"
   chk "đã đăng nhập Microsoft" "test -s $HOME/.config/csa-duty-token.json" "./duty-reminder/duty-reminder.sh login"
   chk "file webhook, chỉ mình bạn đọc được (600)" "test \"\$(stat -c %a $HOME/.config/csa-duty-webhooks.json)\" = 600" "xem duty-reminder/README.md bước 4"
   return $rc
