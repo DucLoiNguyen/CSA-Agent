@@ -1,6 +1,6 @@
-"""Microsoft Graph bằng tài khoản người dùng (đăng nhập bằng mã thiết bị): tải file theo link chia sẻ, nhắn riêng trên Teams.
+"""Microsoft Graph bằng tài khoản người dùng (đăng nhập bằng mã thiết bị): chỉ để tải file theo link chia sẻ.
 
-Token lưu ở ~/.config/csa-duty-token.json (quyền 600). Ai có file này là nhắn tin và đọc file được dưới tên bạn: không commit, không in ra.
+Token lưu ở ~/.config/csa-duty-token.json (quyền 600). Ai có file này là đọc, sửa được file dưới tên bạn: không commit, không in ra.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from pathlib import Path
 
 # Files.ReadWrite: quyền thấp nhất Graph nhận khi mở link chia sẻ (/shares). Mã chỉ đọc file, không ghi.
 # Không dùng Files.Read.All: chính sách mặc định của Microsoft bắt quản trị viên duyệt quyền đó.
-SCOPES = "User.Read Chat.Create ChatMessage.Send Files.ReadWrite offline_access"
+SCOPES = "User.Read Files.ReadWrite offline_access"
 
 
 class GraphError(Exception):
@@ -51,7 +51,6 @@ class Graph:
             raise GraphError("chưa đặt DUTY_CLIENT_ID và DUTY_TENANT_ID (xem duty-reminder/README.md)")
         self.token_file = Path(os.environ.get("DUTY_TOKEN_FILE", str(Path.home() / ".config/csa-duty-token.json")))
         self._access = ""
-        self._me: dict = {}
 
     # ---------- đăng nhập ----------
 
@@ -62,13 +61,13 @@ class Graph:
 
     def login(self, sleep=time.sleep) -> str:
         code = self._oauth("devicecode", scope=SCOPES)
-        print(f"Mở {code['verification_uri']} trên máy bất kỳ, nhập mã {code['user_code']}, rồi đăng nhập tài khoản sẽ GỬI tin nhắc.", flush=True)
+        print(f"Mở {code['verification_uri']} trên máy bất kỳ, nhập mã {code['user_code']}, rồi đăng nhập tài khoản xem được file lịch.", flush=True)
         wait, deadline = int(code.get("interval", 5)), time.monotonic() + int(code["expires_in"])
         while time.monotonic() < deadline:
             sleep(wait)
             try:
                 self._save(self._oauth("token", grant_type="urn:ietf:params:oauth:grant-type:device_code", device_code=code["device_code"]))
-                return self.me()["userPrincipalName"]
+                return self.call("đọc tài khoản", "GET", "/me?$select=userPrincipalName")["userPrincipalName"]
             except GraphError as exc:
                 if "authorization_pending" in str(exc):
                     continue
@@ -105,18 +104,10 @@ class Graph:
 
     # ---------- gọi Graph ----------
 
-    def call(self, what: str, method: str, path: str, body: dict | None = None, **headers: str) -> dict:
+    def call(self, what: str, method: str, path: str, **headers: str) -> dict:
         req = urllib.request.Request(_base("CSA_GRAPH_URL", "https://graph.microsoft.com/v1.0") + path, method=method,
-                                     data=None if body is None else json.dumps(body).encode(),
-                                     headers={"Authorization": f"Bearer {self._bearer()}", "Content-Type": "application/json", **headers})
+                                     headers={"Authorization": f"Bearer {self._bearer()}", **headers})
         return json.loads(_request(req, what) or b"{}")
-
-    def me(self) -> dict:
-        self._me = self._me or self.call("đọc tài khoản", "GET", "/me?$select=id,userPrincipalName,mail")
-        return self._me
-
-    def is_me(self, email: str) -> bool:
-        return email.lower() in {str(self.me().get(k) or "").lower() for k in ("userPrincipalName", "mail")}
 
     def download(self, share_url: str, dest: Path) -> None:
         # Link chép từ app có thể còn "&amp;"
@@ -127,14 +118,3 @@ class Graph:
             raise GraphError("link SharePoint không trỏ tới một file tải được")
         # downloadUrl tự mang quyền, không gửi kèm token
         dest.write_bytes(_request(urllib.request.Request(url), "tải file lịch"))
-
-    def send_chat(self, email: str, body_html: str) -> None:
-        def member(user: str) -> dict:
-            user = urllib.parse.quote(user.replace("'", "''"), safe="@'")
-            return {"@odata.type": "#microsoft.graph.aadUserConversationMember", "roles": ["owner"],
-                    "user@odata.bind": f"https://graph.microsoft.com/v1.0/users('{user}')"}
-        # Đã có chat riêng thì Graph trả về chat cũ, không tạo thêm
-        chat = self.call(f"mở chat với {email}", "POST", "/chats",
-                         {"chatType": "oneOnOne", "members": [member(self.me()["id"]), member(email)]})
-        self.call(f"nhắn {email}", "POST", f"/chats/{urllib.parse.quote(chat['id'], safe=':@')}/messages",
-                  {"body": {"contentType": "html", "content": body_html}})

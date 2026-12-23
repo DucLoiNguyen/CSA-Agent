@@ -1,24 +1,22 @@
 #!/usr/bin/env python3
-"""Nhắc lịch trực: đọc file Excel trên SharePoint, nhắn riêng trên Teams cho từng người có ca (Microsoft Graph).
+"""Nhắc lịch trực: đọc file Excel trên SharePoint, gửi thẻ Teams vào webhook riêng của từng người có ca.
 
-  duty_reminder.py login                                       đăng nhập Microsoft một lần, bằng tài khoản sẽ gửi tin
-  duty_reminder.py check [--days 14]                           chỉ in: lịch đọc được, email từng người
-  duty_reminder.py test --to EMAIL                             gửi một tin thử
+  duty_reminder.py login                                       đăng nhập Microsoft một lần, để đọc file lịch
+  duty_reminder.py check [--days 14]                           chỉ in: lịch đọc được, ai chưa có webhook
+  duty_reminder.py test --to TÊN                               gửi một tin thử cho một người
   duty_reminder.py remind --when today|tomorrow [--dry-run]    nhắc người trực (timer gọi)
 
 Cấu hình bằng biến môi trường (~/.config/ticket-triage.env), xem duty-reminder/README.md:
   DUTY_CLIENT_ID, DUTY_TENANT_ID   mã ứng dụng và mã tổ chức trên Microsoft Entra
   DUTY_FILE_URL                    link SharePoint của file lịch  (hoặc DUTY_FILE=<file trên máy>, để thử)
-  DUTY_EMAIL_DOMAIN                tên miền email Teams; email = <ID ở sheet DanhMuc>@<tên miền>
   DUTY_SHEET                       tuỳ chọn, mặc định DangKy
-  DUTY_PEOPLE                      tuỳ chọn, mặc định ~/.config/csa-duty-people.json: {"tên trên lịch": "email"}, ưu tiên hơn DanhMuc
+  DUTY_WEBHOOKS                    tuỳ chọn, mặc định ~/.config/csa-duty-webhooks.json: {"tên trên lịch": "URL webhook"} (bí mật)
 Lỗi và ca trống báo qua notify/notify.py (kênh cảnh báo của lớp 1, nếu có) và ghi vào journal.
 Mã thoát: 0 = xong; 1 = lỗi (systemd chạy lại, chỉ gửi tiếp người chưa nhận).
 """
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import os
 import re
@@ -35,10 +33,10 @@ import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "notify"))
 import notify  # noqa: E402
+import teams_notify  # noqa: E402
 from graph import Graph, GraphError  # noqa: E402
 
 WEEKDAYS = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")
-PEOPLE_SHEET = "DanhMuc"
 NAME_SPLIT = re.compile(r"[\n,;/&+]|\s+và\s+")
 
 
@@ -55,7 +53,6 @@ class Shift:
 @dataclass
 class Schedule:
     days: dict[date, list[Shift]] = field(default_factory=dict)
-    ids: dict[str, str] = field(default_factory=dict)  # tên trên lịch -> ID (sheet DanhMuc)
     note: str = ""
 
 
@@ -97,18 +94,6 @@ def read_days(ws) -> dict[date, list[Shift]]:
     return days
 
 
-def read_ids(wb) -> dict[str, str]:
-    """Sheet DanhMuc: cột "Tên trên lịch" -> cột "ID". Không có sheet hoặc cột thì trả về rỗng."""
-    if PEOPLE_SHEET not in wb.sheetnames:
-        return {}
-    rows = wb[PEOPLE_SHEET].iter_rows(values_only=True)
-    heads = [fold(v) if isinstance(v, str) else "" for v in next(rows, ())]
-    if "ten tren lich" not in heads or "id" not in heads:
-        return {}
-    name_col, id_col = heads.index("ten tren lich"), heads.index("id")
-    return {tidy(r[name_col]): tidy(r[id_col]) for r in rows if r[name_col] and r[id_col]}
-
-
 def read_schedule(path: Path, sheet: str) -> Schedule:
     try:
         with warnings.catch_warnings():
@@ -121,13 +106,13 @@ def read_schedule(path: Path, sheet: str) -> Schedule:
     days = read_days(wb[sheet])
     if not any(days.values()):
         raise DutyError(f"sheet '{sheet}' đã đổi bố cục: không tìm thấy khối tuần nào (dòng có ô 'Ca' và các ô ngày, bên dưới là Sáng/Chiều/Tối)")
-    return Schedule(days, read_ids(wb))
+    return Schedule(days)
 
 
-# ---------- người trực -> tài khoản Teams ----------
+# ---------- người trực -> webhook ----------
 
-class People:
-    """Tra email theo tên trong file: khớp đúng dấu trước, sau đó khớp không dấu nếu chỉ ra đúng một người."""
+class Webhooks:
+    """Tra webhook theo tên trên lịch: khớp đúng dấu trước, sau đó khớp không dấu nếu chỉ ra đúng một người."""
 
     def __init__(self, mapping: dict[str, str]):
         self.exact = {tidy(k).lower(): v.strip() for k, v in mapping.items() if v.strip()}
@@ -136,19 +121,21 @@ class People:
             self.folded.setdefault(fold(k), set()).add(v)
 
     @classmethod
-    def load(cls, ids: dict[str, str]) -> "People":
-        domain = os.environ.get("DUTY_EMAIL_DOMAIN", "").strip().lstrip("@")
-        mapping = {name: f"{user}@{domain}" for name, user in ids.items()} if domain else {}
-        path = Path(os.environ.get("DUTY_PEOPLE", str(Path.home() / ".config/csa-duty-people.json")))
-        if path.exists():
-            try:
-                mapping.update({tidy(k): str(v) for k, v in json.loads(path.read_text(encoding="utf-8")).items()})
-            except (OSError, ValueError, AttributeError) as exc:
-                raise DutyError(f"file {path} sai định dạng JSON") from exc
+    def load(cls) -> "Webhooks":
+        path = Path(os.environ.get("DUTY_WEBHOOKS", str(Path.home() / ".config/csa-duty-webhooks.json")))
+        if not path.exists():
+            raise DutyError(f"chưa có file webhook {path} (xem duty-reminder/README.md)")
+        try:
+            mapping = {str(k): str(v) for k, v in json.loads(path.read_text(encoding="utf-8")).items()}
+        except (OSError, ValueError, AttributeError) as exc:
+            raise DutyError(f"file {path} sai định dạng JSON") from exc
+        bad = [k for k, v in mapping.items() if v.strip() and not v.strip().startswith(("https://", "http://127.0.0.1:"))]
+        if bad:
+            raise DutyError(f"webhook không phải https:// của: {', '.join(bad)}")  # không in URL
         return cls(mapping)
 
-    def email(self, name: str) -> str:
-        found = self.exact.get(name.lower())
+    def url(self, name: str) -> str:
+        found = self.exact.get(tidy(name).lower())
         if found:
             return found
         options = self.folded.get(fold(name), set())
@@ -161,11 +148,13 @@ def day_text(day: date) -> str:
     return f"{WEEKDAYS[day.weekday()]} {day:%d/%m/%Y}"
 
 
-def message_html(day: date, when: str, labels: list[str], note: str = "") -> str:
-    head = "Hôm nay bạn có ca trực" if when == "today" else "Nhắc trước: ngày mai bạn có ca trực"
-    items = "".join(f"<li>{html.escape(x)}</li>" for x in labels)
-    tail = f"<p><i>{html.escape(note)}</i></p>" if note else ""
-    return f"<p><b>{head}, {day_text(day)}</b></p><ul>{items}</ul>{tail}"
+def build_card(title: str, lines: list[str], note: str = "") -> dict:
+    body = [{"type": "TextBlock", "text": title, "weight": "Bolder", "size": "Medium", "wrap": True}]
+    body += [{"type": "TextBlock", "text": x, "wrap": True} for x in lines]
+    if note:
+        body.append({"type": "TextBlock", "text": note, "isSubtle": True, "wrap": True})
+    card = {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4", "body": body}
+    return {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "content": card}]}
 
 
 # ---------- tải file ----------
@@ -176,7 +165,7 @@ def state_dir() -> Path:
     return path
 
 
-def load_schedule(graph: Graph | None = None) -> Schedule:
+def load_schedule() -> Schedule:
     """Tải hoặc đọc bản mới lỗi thì dùng bản tốt gần nhất, có ghi chú trong tin và cảnh báo người vận hành."""
     sheet = os.environ.get("DUTY_SHEET", "").strip() or "DangKy"
     local = os.environ.get("DUTY_FILE", "").strip()
@@ -188,7 +177,7 @@ def load_schedule(graph: Graph | None = None) -> Schedule:
     good, fresh = state_dir() / "lich-truc.xlsx", state_dir() / "lich-truc.new.xlsx"
     fresh.unlink(missing_ok=True)
     try:
-        (graph or Graph()).download(url, fresh)
+        Graph().download(url, fresh)
         schedule = read_schedule(fresh, sheet)
         fresh.replace(good)
         return schedule
@@ -219,52 +208,47 @@ def alert(text: str) -> None:
 
 def cmd_remind(when: str, dry_run: bool, today: date) -> int:
     day = today + timedelta(days=1 if when == "tomorrow" else 0)
-    local_only = dry_run and os.environ.get("DUTY_FILE")
-    graph = None if local_only else Graph()
-    schedule = load_schedule(graph)
+    schedule = load_schedule()
     shifts = schedule.days.get(day)
     if not shifts:
         raise DutyError(f"file lịch trực không có ngày {day_text(day)}")
-    people = People.load(schedule.ids)
     todo: dict[str, list[str]] = {}
-    problems = [f"chưa có người trực: {s.label}" for s in shifts if not s.people]
     for shift in shifts:
         for name in shift.people:
-            email = people.email(name)
-            if email:
-                todo.setdefault(email, []).append(shift.label)
-            else:
-                problems.append(f"chưa có email của {name}, không nhắn được ({shift.label})")
+            todo.setdefault(name, []).append(shift.label)
+    title = ("Hôm nay bạn có ca trực, " if when == "today" else "Nhắc trước: ngày mai bạn có ca trực, ") + day_text(day)
+    if dry_run:
+        for name, labels in todo.items():
+            print(f"[dry-run] {name}: {title}: {', '.join(labels)}")
+        return 0
 
+    hooks = Webhooks.load()
+    problems = [f"chưa có người trực: {s.label}" for s in shifts if not s.people]
     marker = state_dir() / f"sent-{when}-{day.isoformat()}.json"
     sent: list[str] = json.loads(marker.read_text()) if marker.exists() else []
     failed = []
-    for email, labels in todo.items():
-        if dry_run:
-            print(f"[dry-run] {email}: {message_html(day, when, labels, schedule.note)}")
-        elif email in sent:
-            print(f"{email}: đã nhắc rồi, bỏ qua.")
-        elif graph.is_me(email):
-            print(f"{email}: là tài khoản gửi, Teams không tự nhắn cho mình được, bỏ qua.")
-        else:
-            try:
-                graph.send_chat(email, message_html(day, when, labels, schedule.note))
-            except GraphError as exc:
-                failed.append(str(exc))
-                continue
-            sent.append(email)
+    for name, labels in todo.items():
+        url = hooks.url(name)
+        if name in sent:
+            print(f"{name}: đã nhắc rồi, bỏ qua.")
+        elif not url:
+            problems.append(f"{name} chưa có webhook, không nhắc được ({', '.join(labels)})")
+        elif teams_notify.post(url, build_card(title, labels, schedule.note)):
+            sent.append(name)
             marker.write_text(json.dumps(sent))
-            print(f"{email}: đã nhắc {', '.join(labels)}.")
+            print(f"{name}: đã nhắc {', '.join(labels)}.")
+        else:
+            failed.append(name)
     if problems:
         alert(f"Lịch trực {day_text(day)}: " + "; ".join(problems))
     if failed:
-        raise DutyError("không nhắn được: " + "; ".join(failed))
+        raise DutyError(f"gửi webhook lỗi: {', '.join(failed)}")
     return 0
 
 
 def cmd_check(days: int, today: date) -> int:
     schedule = load_schedule()
-    people = People.load(schedule.ids)
+    hooks = Webhooks.load()
     if schedule.note:
         print(schedule.note)
     names: set[str] = set()
@@ -274,7 +258,7 @@ def cmd_check(days: int, today: date) -> int:
         names.update(n for s in shifts for n in s.people)
         print(f"{day_text(day)}: " + ("; ".join(f"{s.label}: {', '.join(s.people) or '(trống)'}" for s in shifts) or "(không có trong file)"))
     for name in sorted(names):
-        print(f"{name} -> {people.email(name) or 'CHƯA CÓ EMAIL, sẽ không nhắn được'}")
+        print(f"{name} -> {'có webhook' if hooks.url(name) else 'CHƯA CÓ WEBHOOK, sẽ không nhắc được'}")
     return 0
 
 
@@ -285,7 +269,7 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     remind.add_argument("--when", choices=("today", "tomorrow"), required=True)
     remind.add_argument("--dry-run", action="store_true", help="chỉ in tin, không gửi, không cảnh báo")
     sub.add_parser("login")
-    sub.add_parser("test").add_argument("--to", required=True, metavar="EMAIL")
+    sub.add_parser("test").add_argument("--to", required=True, metavar="TÊN")
     check = sub.add_parser("check")
     check.add_argument("--days", type=int, default=14)
     args = ap.parse_args(argv)
@@ -294,11 +278,15 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     alerts_on = args.cmd == "remind" and not args.dry_run
     try:
         if args.cmd == "login":
-            print(f"Đã đăng nhập: {Graph().login()}. Tin nhắc sẽ hiện là do tài khoản này gửi.")
+            print(f"Đã đăng nhập: {Graph().login()}.")
             return 0
         if args.cmd == "test":
-            Graph().send_chat(args.to, "<p>Tin thử của hệ thống nhắc lịch trực.</p>")
-            print(f"Đã gửi tin thử tới {args.to}.")
+            url = Webhooks.load().url(args.to)
+            if not url:
+                raise DutyError(f"{args.to} chưa có webhook")
+            if not teams_notify.post(url, build_card("Tin thử của hệ thống nhắc lịch trực", ["Nhận được tin này là đã cài đúng."])):
+                raise DutyError(f"gửi webhook lỗi: {args.to}")
+            print(f"Đã gửi tin thử cho {args.to}. Không thấy tin thì xem lịch sử chạy của flow.")
             return 0
         if args.cmd == "check":
             return cmd_check(args.days, today)

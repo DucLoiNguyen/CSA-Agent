@@ -22,7 +22,7 @@ Bạn là **lớp 2** của agent giám sát CSA: Claude Code chạy thường t
 | `duty-reminder/` (nhắn riêng người trực trên Teams) | timer **--user** `csa-duty-today.timer` 6:30, `csa-duty-tomorrow.timer` 17:00 | `./duty-reminder/duty-reminder.sh check` (chỉ in); không tự chạy `login`, `test`, hay `remind` thiếu `--dry-run` |
 | Lớp 2: bạn | systemd **--user** `csa-claude` (tmux), làm mới phiên 4h sáng | `claude-ops/README.md` |
 
-Bí mật, KHÔNG đọc: `~/.config/ticket-triage.env`, `zalo-logger/.env`, `zalo-logger/config/config.json`, `zalo-logger/data/` (cookie Zalo, SQLite, log có tin khách), `~/.9router/`, `~/.hermes/**/.env`, `~/.claude/channels/` (token bot Telegram), `~/.config/zalo-mcp.env` (token MCP), `~/.config/csa-duty-token.json` và `~/.config/rclone/` (token Microsoft). Ngưỡng lớp 1 (không bí mật): `~/.config/csa-health.env`.
+Bí mật, KHÔNG đọc: `~/.config/ticket-triage.env`, `zalo-logger/.env`, `zalo-logger/config/config.json`, `zalo-logger/data/` (cookie Zalo, SQLite, log có tin khách), `~/.9router/`, `~/.hermes/**/.env`, `~/.claude/channels/` (token bot Telegram), `~/.config/zalo-mcp.env` (token MCP), `~/.config/csa-duty-token.json`, `~/.config/csa-duty-webhooks.json` và `~/.config/rclone/` (token Microsoft). Ngưỡng lớp 1 (không bí mật): `~/.config/csa-health.env`.
 
 ## Điều cấm (hook `.claude/hooks/guard.py` chặn phần lớn, nhưng vẫn phải tự giữ)
 - KHÔNG đọc, in, grep, copy, sửa các file bí mật ở trên; không `env`/`printenv`/`source` file env. Cần toàn cảnh thì dùng `./health/collect-status.sh` (đã che bí mật và nội dung tin).

@@ -36,19 +36,16 @@ def make_book(path, thu=("A", "B, C", None), sheet="DangKy"):
             ws.append([None, "Âm lịch", "13/11", "14/11", "15/11", "16/11"])
         for name, hours, who in zip(("Sáng", "Chiều", "Tối"), ("7h-12h", "12h-18h", "18h-24h"), thu):
             ws.append([name, hours, "D", "D", "D", who if first == 21 else None] if first == 21 else [name, hours])
-    dm = wb.create_sheet("DanhMuc")
-    dm.append(["Tên trên lịch", "Họ và tên", "Team", "ID"])
-    dm.append(["A", "Nguyễn Văn A", "CSA", "ANV"])
-    dm.append(["B", "Trần B", "CSA", "BT"])
+    wb.create_sheet("Trống")
     wb.save(path)
 
 
 class FakeMicrosoft(BaseHTTPRequestHandler):
-    """Giả login.microsoftonline.com, Graph và máy chủ tải file. `sent` ghi (email, nội dung)."""
+    """Giả login.microsoftonline.com, Graph, máy chủ tải file và webhook. `sent` ghi (tên, các dòng trong thẻ)."""
     xlsx: Path
     sent: list = []
     alerts: list = []
-    broken: set = set()      # email gửi lỗi
+    broken: set = set()      # tên có webhook gửi lỗi
     pending = 0              # số lần báo authorization_pending
     expired = False
     download_auth: list = []
@@ -66,7 +63,7 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer AT":
             return self.reply(401, {"error": {"code": "InvalidAuthenticationToken", "message": "x"}})
         if self.path.startswith("/me"):
-            return self.reply(200, {"id": "ME", "userPrincipalName": "Sender@x.vn", "mail": None})
+            return self.reply(200, {"userPrincipalName": "Reader@x.vn"})
         assert self.headers.get("Prefer") == "redeemSharingLinkIfNecessary"
         share = self.path.split("/")[2]
         url = base64.urlsafe_b64decode(share[2:] + "=" * (-len(share[2:]) % 4)).decode()
@@ -91,16 +88,12 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "invalid_grant"})
             ok = form.get("device_code") == "DC" or form.get("refresh_token") == "RT"
             return self.reply(200, {"access_token": "AT", "refresh_token": "RT"}) if ok else self.reply(400, {"error": "bad"})
-        body = json.loads(raw)
-        if self.path == "/chats":
-            users = [m["user@odata.bind"].split("'")[1] for m in body["members"]]
-            assert users[0] == "ME"
-            return self.reply(201, {"id": f"19:{users[1]}"})
-        email = self.path.split("/")[2].removeprefix("19:")
-        if email in cls.broken:
-            return self.reply(403, {"error": {"code": "Forbidden", "message": "không được"}})
-        cls.sent.append((email, body["body"]["content"]))
-        self.reply(201, {})
+        name = self.path.removeprefix("/hook/")
+        if name in cls.broken:
+            return self.reply(500, {})
+        card = json.loads(raw)["attachments"][0]["content"]
+        cls.sent.append((name, [b["text"] for b in card["body"]]))
+        self.reply(202, {})
 
     def log_message(self, *a):
         pass
@@ -118,14 +111,13 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(got.days[THU], [dr.Shift("Sáng (7h-12h)", ("A",)), dr.Shift("Chiều (12h-18h)", ("B", "C")), dr.Shift("Tối (18h-24h)", ())])
         self.assertEqual([s.people for s in got.days[date(2027, 1, 3)]], [(), (), ()])
         self.assertEqual(len(got.days), 14)
-        self.assertEqual(got.ids, {"A": "ANV", "B": "BT"})
 
     def test_doi_bo_cuc_thi_bao_loi(self):
         make_book(self.xlsx)
         with self.assertRaisesRegex(dr.DutyError, "không có sheet 'Khác'"):
             dr.read_schedule(self.xlsx, "Khác")
         with self.assertRaisesRegex(dr.DutyError, "đổi bố cục"):
-            dr.read_schedule(self.xlsx, "DanhMuc")
+            dr.read_schedule(self.xlsx, "Trống")
 
     def test_file_hong(self):
         self.xlsx.write_text("<html>đăng nhập</html>")
@@ -133,12 +125,14 @@ class ReadTest(unittest.TestCase):
             dr.read_schedule(self.xlsx, "DangKy")
 
 
-class PeopleTest(unittest.TestCase):
+class WebhooksTest(unittest.TestCase):
     def test_khop_ten(self):
-        p = dr.People({"Nguyễn Văn Đức": "duc@x", "Hòa": "hoa1@x", "Hoa": "hoa2@x"})
-        self.assertEqual(p.email("nguyen van duc"), "duc@x")
-        self.assertEqual(p.email("Hòa"), "hoa1@x")
-        self.assertEqual(p.email("Hoá"), "")  # hai người cùng tên không dấu: không đoán
+        w = dr.Webhooks({"Đức": "u1", "Hòa": "u2", "Hoa": "u3", "Hoàng TT": "u4", "Trống": ""})
+        self.assertEqual(w.url("duc"), "u1")
+        self.assertEqual(w.url("Hòa"), "u2")
+        self.assertEqual(w.url("Hoá"), "")  # hai người cùng tên không dấu: không đoán
+        self.assertEqual(w.url("Hoàng LQ"), "")
+        self.assertEqual(w.url("Trống"), "")
 
 
 class RemindTest(unittest.TestCase):
@@ -156,11 +150,11 @@ class RemindTest(unittest.TestCase):
         base = f"http://127.0.0.1:{srv.server_address[1]}"
         self.token = self.tmp / "token.json"
         self.token.write_text('{"refresh_token": "RT"}')
-        people = self.tmp / "people.json"
-        people.write_text(json.dumps({"B": "khac@x.vn"}), encoding="utf-8")
+        self.hooks = self.tmp / "hooks.json"
+        self.hooks.write_text(json.dumps({"A": base + "/hook/A", "B": base + "/hook/B"}))
         env = {"HOME": str(self.tmp), "PATH": os.environ["PATH"], "CSA_LOGIN_URL": base, "CSA_GRAPH_URL": base,
                "TEAMS_WEBHOOK_URL": base + "/alert", "DUTY_CLIENT_ID": "C", "DUTY_TENANT_ID": "T", "DUTY_TOKEN_FILE": str(self.token),
-               "DUTY_FILE_URL": "https://sp/Doc.aspx?a=1&amp;b=2", "DUTY_PEOPLE": str(people), "DUTY_EMAIL_DOMAIN": "x.vn"}
+               "DUTY_FILE_URL": "https://sp/Doc.aspx?a=1&amp;b=2", "DUTY_WEBHOOKS": str(self.hooks)}
         patch = mock.patch.dict(os.environ, env, clear=True)
         patch.start()
         self.addCleanup(patch.stop)
@@ -177,70 +171,80 @@ class RemindTest(unittest.TestCase):
     def test_nhan_rieng_moi_nguoi_mot_tin_mot_lan(self):
         for _ in range(2):
             self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        self.assertEqual(self.to(), ["ANV@x.vn", "khac@x.vn"])
-        self.assertEqual(self.ms.sent[0][1], "<p><b>Hôm nay bạn có ca trực, thứ Năm 24/12/2026</b></p>"
-                                             "<ul><li>Sáng (7h-12h)</li><li>Chiều (12h-18h)</li></ul>")
-        self.assertIn("<li>Chiều (12h-18h)</li><li>Tối (18h-24h)</li>", self.ms.sent[1][1])
+        title = "Hôm nay bạn có ca trực, thứ Năm 24/12/2026"
+        self.assertEqual(self.ms.sent, [("A", [title, "Sáng (7h-12h)", "Chiều (12h-18h)"]), ("B", [title, "Chiều (12h-18h)", "Tối (18h-24h)"])])
         self.assertEqual(self.ms.alerts, [])
         self.assertEqual(set(self.ms.download_auth), {None})  # không gửi token cho máy chủ tải file
 
     def test_nhac_truoc_mot_ngay(self):
         self.assertEqual(self.run_cmd("remind", "--when", "tomorrow", today=date(2026, 12, 23)), 0)
-        self.assertIn("ngày mai bạn có ca trực, thứ Năm 24/12", self.ms.sent[0][1])
+        self.assertIn("ngày mai bạn có ca trực, thứ Năm 24/12", self.ms.sent[0][1][0])
 
-    def test_ca_trong_thieu_email_va_nguoi_gui(self):
-        make_book(self.ms.xlsx, thu=("Sender", "C", None))
-        (self.tmp / "people.json").write_text(json.dumps({"Sender": "sender@x.vn"}))
+    def test_ca_trong_va_thieu_webhook_thi_canh_bao(self):
+        make_book(self.ms.xlsx, thu=("A", "C", None))
         self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        self.assertEqual(self.to(), [])
-        for text in ("chưa có người trực: Tối", "chưa có email của C", "sender@x.vn: là tài khoản gửi"):
+        self.assertEqual(self.to(), ["A"])
+        for text in ("chưa có người trực: Tối", "C chưa có webhook"):
             self.assertIn(text, self.out.getvalue())
         self.assertEqual(len(self.ms.alerts), 1)
-        self.assertNotIn("tài khoản gửi", json.loads(self.ms.alerts[0])["attachments"][0]["content"]["body"][2]["text"])
 
     def test_mot_nguoi_loi_thi_lan_sau_chi_gui_nguoi_do(self):
-        self.ms.broken = {"ANV@x.vn"}
+        self.ms.broken = {"A"}
         self.assertEqual(self.run_cmd("remind", "--when", "today"), 1)
-        self.assertEqual(self.to(), ["khac@x.vn"])
+        self.assertEqual(self.to(), ["B"])
         self.ms.broken = set()
         self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        self.assertEqual(self.to(), ["khac@x.vn", "ANV@x.vn"])
+        self.assertEqual(self.to(), ["B", "A"])
 
     def test_check_va_dry_run_khong_gui(self):
         self.assertEqual(self.run_cmd("remind", "--when", "today", "--dry-run"), 0)
-        self.assertIn("[dry-run] ANV@x.vn", self.out.getvalue())
+        self.assertIn("[dry-run] A: Hôm nay", self.out.getvalue())
         self.ms.xlsx.unlink()
         self.assertEqual(self.run_cmd("check"), 0)  # dùng bản lưu, vẫn không cảnh báo ra ngoài
         self.assertIn("lịch lưu lúc", self.out.getvalue())
+        self.assertIn("A -> có webhook", self.out.getvalue())
+        self.assertIn("D -> CHƯA CÓ WEBHOOK", self.out.getvalue() + self.check_from(21))
         self.assertEqual((self.ms.sent, self.ms.alerts), ([], []))
+
+    def check_from(self, day):
+        self.run_cmd("check", today=date(2026, 12, day))
+        return self.out.getvalue()
 
     def test_tai_loi_thi_dung_ban_luu(self):
         self.run_cmd("check")
         self.ms.xlsx.write_text("hỏng")
         self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        self.assertIn("lịch lưu lúc", self.ms.sent[0][1])
+        self.assertIn("lịch lưu lúc", self.ms.sent[0][1][-1])
         self.assertEqual(len(self.ms.alerts), 1)
 
-    def test_loi_khong_co_gi_de_gui(self):
+    def test_loi_cau_hinh(self):
         self.assertEqual(self.run_cmd("remind", "--when", "today", today=date(2027, 3, 1)), 1)
         self.assertIn("không có ngày", self.out.getvalue())
+        (self.tmp / ".local/state/csa-duty/lich-truc.xlsx").unlink()  # không còn bản lưu để dùng tạm
         self.ms.expired = True
-        self.assertEqual(self.run_cmd("test", "--to", "a@x.vn"), 1)
+        self.assertEqual(self.run_cmd("check"), 1)
         self.assertIn("đã hết hạn: chạy lại", self.out.getvalue())
         self.token.unlink()
-        self.assertEqual(self.run_cmd("test", "--to", "a@x.vn"), 1)
+        self.assertEqual(self.run_cmd("check"), 1)
         self.assertIn("chưa đăng nhập", self.out.getvalue())
+        self.hooks.write_text('{"A": "bi-mat"}')
+        self.assertEqual(self.run_cmd("test", "--to", "A"), 1)
+        self.assertIn("không phải https:// của: A", self.out.getvalue())
+        self.assertNotIn("bi-mat", self.out.getvalue())
 
     def test_dang_nhap(self):
         self.token.unlink()
         self.ms.pending = 2
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(Graph().login(sleep=lambda s: None), "Sender@x.vn")
+            self.assertEqual(Graph().login(sleep=lambda s: None), "Reader@x.vn")
         self.assertIn("nhập mã ABC", out.getvalue())
         self.assertEqual(stat.S_IMODE(self.token.stat().st_mode), 0o600)
         self.assertEqual(json.loads(self.token.read_text()), {"refresh_token": "RT"})
-        self.assertEqual(self.run_cmd("test", "--to", "a@x.vn"), 0)
-        self.assertEqual(self.to(), ["a@x.vn"])
+
+    def test_gui_thu(self):
+        self.assertEqual(self.run_cmd("test", "--to", "a"), 0)
+        self.assertEqual(self.to(), ["A"])
+        self.assertEqual(self.run_cmd("test", "--to", "Z"), 1)
 
 
 if __name__ == "__main__":
