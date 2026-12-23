@@ -48,6 +48,7 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
     xlsx: Path
     sent: list = []
     alerts: list = []
+    mails: list = []
     broken: set = set()      # email gửi lỗi
     pending = 0              # số lần báo authorization_pending
     expired = False
@@ -91,6 +92,10 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
             ok = form.get("device_code") == "DC" or form.get("refresh_token") == "RT"
             return self.reply(200, {"access_token": "AT", "refresh_token": "RT"}) if ok else self.reply(400, {"error": "bad"})
         body = json.loads(raw)
+        if self.path == "/me/sendMail":
+            msg = body["message"]
+            cls.mails.append((msg["toRecipients"][0]["emailAddress"]["address"], msg["subject"], msg["body"]["content"]))
+            return self.reply(202, b"")
         if self.path == "/chats":
             users = [m["user@odata.bind"].split("'")[1] for m in body["members"]]
             assert users[0] == "ME"
@@ -147,7 +152,7 @@ class RemindTest(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.ms = ms = FakeMicrosoft
         ms.xlsx = self.tmp / "remote.xlsx"
-        ms.sent, ms.alerts, ms.broken, ms.pending, ms.expired, ms.download_auth = [], [], set(), 0, False, []
+        ms.sent, ms.alerts, ms.mails, ms.broken, ms.pending, ms.expired, ms.download_auth = [], [], [], set(), 0, False, []
         srv = HTTPServer(("127.0.0.1", 0), ms)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
@@ -187,12 +192,14 @@ class RemindTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("remind", "--when", "tomorrow", today=date(2026, 12, 23)), 0)
         self.assertIn("ngày mai bạn có ca trực, thứ Năm 24/12", self.ms.sent[0][1])
 
-    def test_ca_trong_thieu_email_va_nguoi_gui_thi_canh_bao(self):
+    def test_nguoi_gui_nhan_email_ca_trong_va_thieu_email_thi_canh_bao(self):
         make_book(self.ms.xlsx, thu=("Sender", "C", None))
         (self.tmp / "people.json").write_text(json.dumps({"Sender": "sender@x.vn"}))
         self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
         self.assertEqual(self.to(), [])
-        for text in ("chưa có người trực: Tối", "chưa có email của C", "sender@x.vn là tài khoản gửi"):
+        self.assertEqual([m[:2] for m in self.ms.mails], [("Sender@x.vn", "Nhắc ca trực thứ Năm 24/12/2026")])
+        self.assertIn("<li>Sáng (7h-12h)</li>", self.ms.mails[0][2])
+        for text in ("chưa có người trực: Tối", "chưa có email của C"):
             self.assertIn(text, self.out.getvalue())
         self.assertEqual(len(self.ms.alerts), 1)
 

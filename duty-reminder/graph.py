@@ -1,4 +1,5 @@
-"""Microsoft Graph bằng tài khoản người dùng (đăng nhập bằng mã thiết bị): tải file theo link chia sẻ, nhắn riêng trên Teams.
+"""Microsoft Graph bằng tài khoản người dùng (đăng nhập bằng mã thiết bị): tải file theo link chia sẻ, nhắn riêng trên Teams,
+gửi email cho chính tài khoản đó.
 
 Token lưu ở ~/.config/csa-duty-token.json (quyền 600). Ai có file này là nhắn tin và đọc file được dưới tên bạn: không commit, không in ra.
 """
@@ -14,7 +15,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-SCOPES = "User.Read Chat.Create ChatMessage.Send Files.Read.All offline_access"
+SCOPES = "User.Read Chat.Create ChatMessage.Send Mail.Send Files.Read.All offline_access"
 
 
 class GraphError(Exception):
@@ -125,6 +126,13 @@ class Graph:
             raise GraphError("link SharePoint không trỏ tới một file tải được")
         # downloadUrl tự mang quyền, không gửi kèm token
         dest.write_bytes(_request(urllib.request.Request(url), "tải file lịch"))
+
+    def mail_me(self, subject: str, body_html: str) -> None:
+        """Teams không cho tự nhắn mình, nên ca của chính tài khoản gửi được nhắc qua email."""
+        me = self.me()
+        self.call("gửi email cho tài khoản gửi", "POST", "/me/sendMail", {"message": {
+            "subject": subject, "importance": "high", "body": {"contentType": "HTML", "content": body_html},
+            "toRecipients": [{"emailAddress": {"address": me.get("mail") or me["userPrincipalName"]}}]}})
 
     def send_chat(self, email: str, body_html: str) -> None:
         def member(user: str) -> dict:
