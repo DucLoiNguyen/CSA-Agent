@@ -18,7 +18,7 @@ Không đọc `DuLieu` và `LichTuan` vì hai sheet đó là công thức, có t
 1. `sudo apt install python3-openpyxl`
 2. **Ứng dụng trên [Microsoft Entra](https://entra.microsoft.com)** > App registrations > New registration, loại Single tenant, không cần Redirect URI. Sau đó:
    - Authentication: **Allow public client flows** = Yes.
-   - API permissions > Microsoft Graph > **Delegated**: `User.Read` (có sẵn), `Chat.Create`, `ChatMessage.Send`, `Files.Read.All`, `offline_access`. Tổ chức có thể đòi quản trị viên duyệt.
+   - API permissions > Microsoft Graph > **Delegated**: `User.Read` (có sẵn), `Chat.Create`, `ChatMessage.Send`, `Files.ReadWrite`, `offline_access`. Mã chỉ đọc file, nhưng Graph đòi `Files.ReadWrite` khi mở link chia sẻ. Tổ chức có thể đòi quản trị viên duyệt.
    - Không tạo Client secret.
 3. Thêm vào `~/.config/ticket-triage.env` (giữ dấu nháy đơn quanh link vì có ký tự `&`):
    ```
