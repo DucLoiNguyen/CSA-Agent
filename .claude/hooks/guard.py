@@ -10,7 +10,7 @@ SECRET_PATHS = [
     r"ticket-triage\.env", r"zalo-logger/data\b", r"(^|[\s/'\"])data/(credentials|hermes-history|start\.log|.*\.db)",
     r"credentials\.json", r"zalo-logger/config/config\.json", r"\.9router\b", r"\.ssh\b", r"\.hermes/.*\.env",
     r"/proc/\d+/environ", r"/proc/self/environ", r"cs_config\.json", r"\.sqlite\b", r"\.db\b",
-    r"\.claude/channels\b", r"\.claude/\.credentials", r"\.config/csa-claude", r"rclone\.conf\b", r"csa-duty-token\b", r"\.bash_history\b",
+    r"\.claude/channels\b", r"\.claude/\.credentials", r"\.config/csa-claude", r"rclone\.conf\b", r"csa-duty-(token|webhooks)\b", r"\.bash_history\b",
 ]
 FORBIDDEN_CMDS = [
     (r"\bnpm\s+(start|run\s+(dev|start|login))\b|node\s+src/(start|login)\.js",
