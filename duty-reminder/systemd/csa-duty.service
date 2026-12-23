@@ -1,0 +1,12 @@
+[Unit]
+Description=CSA: nhắc lịch trực trên Teams trước mỗi ca
+# Timer gọi 4 lần mỗi giờ, cộng các lần thử lại
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@DIR@/duty-reminder/duty-reminder.sh remind
+TimeoutStartSec=300
+Restart=on-failure
+RestartSec=5min

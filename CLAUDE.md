@@ -19,7 +19,7 @@ Bạn là **lớp 2** của agent giám sát CSA: Claude Code chạy thường t
 | `9router` (proxy AI, CHỈ 127.0.0.1:20128) | `9router.service` | `./9router/check.sh` |
 | Hermes gateway + cron `ticket-run`, `ticket-jira` | systemd **--user** `hermes-gateway` | `hermes -p ticket cron list` |
 | Lớp 1: `health/health.sh` (báo Teams 24/7) | timer **--user** `csa-health.timer` mỗi 5 phút | `./health/health.sh status` |
-| `duty-reminder/` (nhắn riêng người trực trên Teams) | timer **--user** `csa-duty-today.timer` 6:30, `csa-duty-tomorrow.timer` 17:00 | `./duty-reminder/duty-reminder.sh check` (chỉ in); không tự chạy `login`, `test`, hay `remind` thiếu `--dry-run` |
+| `duty-reminder/` (nhắn riêng người trực trên Teams) | timer **--user** `csa-duty.timer` mỗi 15 phút, nhắc trước mỗi ca 15 phút | `./duty-reminder/duty-reminder.sh check` (chỉ in); không tự chạy `login`, `test`, hay `remind` thiếu `--dry-run` |
 | Lớp 2: bạn | systemd **--user** `csa-claude` (tmux), làm mới phiên 4h sáng | `claude-ops/README.md` |
 
 Bí mật, KHÔNG đọc: `~/.config/ticket-triage.env`, `zalo-logger/.env`, `zalo-logger/config/config.json`, `zalo-logger/data/` (cookie Zalo, SQLite, log có tin khách), `~/.9router/`, `~/.hermes/**/.env`, `~/.claude/channels/` (token bot Telegram), `~/.config/zalo-mcp.env` (token MCP), `~/.config/csa-duty-token.json`, `~/.config/csa-duty-webhooks.json` và `~/.config/rclone/` (token Microsoft). Ngưỡng lớp 1 (không bí mật): `~/.config/csa-health.env`.

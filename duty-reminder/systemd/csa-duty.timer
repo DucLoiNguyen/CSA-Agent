@@ -1,0 +1,10 @@
+[Unit]
+Description=CSA: mỗi 15 phút xem có ca trực nào sắp bắt đầu thì nhắc
+
+# Giờ ca lấy từ file lịch nên timer không ghi cứng 6:45, 11:45, 17:45.
+[Timer]
+OnCalendar=*:00/15
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

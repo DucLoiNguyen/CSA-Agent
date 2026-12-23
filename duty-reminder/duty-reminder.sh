@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Nạp cấu hình rồi chạy duty_reminder.py (timer csa-duty@today / csa-duty@tomorrow gọi; chạy tay cũng dùng file này).
-#   ./duty-reminder/duty-reminder.sh login | check | test --to TÊN
-#   ./duty-reminder/duty-reminder.sh remind --when today|tomorrow [--dry-run]
+# Nạp cấu hình rồi chạy duty_reminder.py (timer csa-duty gọi mỗi 15 phút; chạy tay cũng dùng file này).
+#   ./duty-reminder/duty-reminder.sh login | check | test --to TÊN [--when today|tomorrow]
+#   ./duty-reminder/duty-reminder.sh remind [--dry-run [--at 11:45]]
 set -euo pipefail
 ENV_FILE="${TICKET_TRIAGE_ENV:-$HOME/.config/ticket-triage.env}"
 [ -f "$ENV_FILE" ] || { echo "LỖI: thiếu $ENV_FILE"; exit 1; }
