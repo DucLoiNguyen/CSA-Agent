@@ -1,0 +1,10 @@
+[Unit]
+Description=CSA: nhắc trước người trực ngày mai, 17:00 hằng ngày
+
+# Không Persistent: VM bật lại sau nửa đêm thì "ngày mai" đã là ngày khác; tin 6:30 sáng sẽ nhắc đúng ngày.
+[Timer]
+Unit=csa-duty@tomorrow.service
+OnCalendar=*-*-* 17:00:00 Asia/Ho_Chi_Minh
+
+[Install]
+WantedBy=timers.target
