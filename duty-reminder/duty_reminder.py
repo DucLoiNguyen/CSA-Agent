@@ -3,7 +3,7 @@
 
   duty_reminder.py login                                       đăng nhập Microsoft một lần, bằng tài khoản sẽ gửi tin
   duty_reminder.py check [--days 14]                           chỉ in: lịch đọc được, email từng người
-  duty_reminder.py test --to EMAIL                             gửi một tin thử (email nếu là chính tài khoản gửi)
+  duty_reminder.py test --to EMAIL                             gửi một tin thử
   duty_reminder.py remind --when today|tomorrow [--dry-run]    nhắc người trực (timer gọi)
 
 Cấu hình bằng biến môi trường (~/.config/ticket-triage.env), xem duty-reminder/README.md:
@@ -244,13 +244,11 @@ def cmd_remind(when: str, dry_run: bool, today: date) -> int:
             print(f"[dry-run] {email}: {message_html(day, when, labels, schedule.note)}")
         elif email in sent:
             print(f"{email}: đã nhắc rồi, bỏ qua.")
+        elif graph.is_me(email):
+            print(f"{email}: là tài khoản gửi, Teams không tự nhắn cho mình được, bỏ qua.")
         else:
-            text = message_html(day, when, labels, schedule.note)
             try:
-                if graph.is_me(email):
-                    graph.mail_me(f"Nhắc ca trực {day_text(day)}", text)
-                else:
-                    graph.send_chat(email, text)
+                graph.send_chat(email, message_html(day, when, labels, schedule.note))
             except GraphError as exc:
                 failed.append(str(exc))
                 continue
@@ -299,11 +297,7 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
             print(f"Đã đăng nhập: {Graph().login()}. Tin nhắc sẽ hiện là do tài khoản này gửi.")
             return 0
         if args.cmd == "test":
-            graph, text = Graph(), "<p>Tin thử của hệ thống nhắc lịch trực.</p>"
-            if graph.is_me(args.to):
-                graph.mail_me("Thử nhắc lịch trực", text)
-            else:
-                graph.send_chat(args.to, text)
+            Graph().send_chat(args.to, "<p>Tin thử của hệ thống nhắc lịch trực.</p>")
             print(f"Đã gửi tin thử tới {args.to}.")
             return 0
         if args.cmd == "check":

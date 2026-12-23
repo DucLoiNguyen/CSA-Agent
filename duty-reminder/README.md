@@ -18,7 +18,7 @@ Không đọc `DuLieu` và `LichTuan` vì hai sheet đó là công thức, có t
 1. `sudo apt install python3-openpyxl`
 2. **Ứng dụng trên [Microsoft Entra](https://entra.microsoft.com)** > App registrations > New registration, loại Single tenant, không cần Redirect URI. Sau đó:
    - Authentication: **Allow public client flows** = Yes.
-   - API permissions > Microsoft Graph > **Delegated**: `User.Read` (có sẵn), `Chat.Create`, `ChatMessage.Send`, `Mail.Send`, `Files.Read.All`, `offline_access`. Tổ chức có thể đòi quản trị viên duyệt.
+   - API permissions > Microsoft Graph > **Delegated**: `User.Read` (có sẵn), `Chat.Create`, `ChatMessage.Send`, `Files.Read.All`, `offline_access`. Tổ chức có thể đòi quản trị viên duyệt.
    - Không tạo Client secret.
 3. Thêm vào `~/.config/ticket-triage.env` (giữ dấu nháy đơn quanh link vì có ký tự `&`):
    ```
@@ -37,7 +37,7 @@ Ai có email khác quy tắc, hoặc chưa có trong `DanhMuc`: `cp duty-reminde
 Tuỳ chọn: `DUTY_SHEET=<tên>` (mặc định `DangKy`), `DUTY_FILE=/duong/dan.xlsx` (đọc file trên máy, để thử). Đổi giờ: sửa `systemd/*.timer` rồi chạy lại bước 8.
 
 ## Cần biết
-- Tin hiện là do tài khoản đã đăng nhập gửi. Teams không cho tự nhắn mình, nên nếu người gửi cũng có ca thì họ nhận email. Sau này có tài khoản riêng cho agent thì chỉ cần chạy lại `login`.
+- Tin hiện là do tài khoản đã đăng nhập gửi. Tài khoản đó KHÔNG tự nhắn cho mình được: ca của người gửi bị bỏ qua (có ghi trong journal). Dùng một tài khoản phụ của tổ chức thì ai cũng nhận được.
 - Đăng nhập tự gia hạn mỗi lần chạy, nhưng mất hiệu lực khi đổi mật khẩu, khi quản trị viên thu hồi, hoặc 90 ngày không dùng. Khi đó chạy lại bước 4.
 - `~/.config/csa-duty-token.json` cho phép nhắn tin và đọc file dưới tên bạn: không commit, không dán vào chat.
 
