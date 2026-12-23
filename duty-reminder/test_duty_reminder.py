@@ -255,6 +255,7 @@ class RemindTest(unittest.TestCase):
     def test_check_va_dry_run_khong_gui(self):
         self.assertEqual(self.run_cmd("remind", "--dry-run", "--at", "11:45", at="00:10"), 0)
         self.assertIn("[dry-run] A: Sắp đến ca trực của bạn: Chiều", self.out.getvalue())
+        self.assertNotIn("Sáng", self.out.getvalue())
         self.ms.xlsx.unlink()
         self.assertEqual(self.run_cmd("check"), 0)  # dùng bản lưu, vẫn không cảnh báo ra ngoài
         self.assertIn("lịch lưu lúc", self.out.getvalue())

@@ -258,6 +258,8 @@ def cmd_remind(dry_run: bool, now: datetime) -> int:
     hooks = None if dry_run else Webhooks.load()
     problems, failed = [], []
     for day, shift, started in due_shifts(schedule, now):
+        if dry_run and started:
+            continue  # ca này đã nhắc ở lượt trước, in ra chỉ gây hiểu nhầm
         where = f"{shift.label}, {day_text(day)}"
         # (khoá chống gửi trùng, người nhận, tiêu đề, dòng nội dung)
         messages = [(name, name, "Ca trực của bạn đã bắt đầu" if started else "Sắp đến ca trực của bạn", where) for name in shift.people]
