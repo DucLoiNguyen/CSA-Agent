@@ -10,7 +10,7 @@ SECRET_PATHS = [
     r"ticket-triage\.env", r"zalo-logger/data\b", r"(^|[\s/'\"])data/(credentials|hermes-history|start\.log|.*\.db)",
     r"credentials\.json", r"zalo-logger/config/config\.json", r"\.9router\b", r"\.ssh\b", r"\.hermes/.*\.env",
     r"/proc/\d+/environ", r"/proc/self/environ", r"cs_config\.json", r"\.sqlite\b", r"\.db\b",
-    r"\.claude/channels\b", r"\.claude/\.credentials", r"\.config/csa-claude", r"\.bash_history\b",
+    r"\.claude/channels\b", r"\.claude/\.credentials", r"\.config/csa-claude", r"rclone\.conf\b", r"csa-duty-token\b", r"\.bash_history\b",
 ]
 FORBIDDEN_CMDS = [
     (r"\bnpm\s+(start|run\s+(dev|start|login))\b|node\s+src/(start|login)\.js",
@@ -25,6 +25,7 @@ FORBIDDEN_CMDS = [
      "Log zalo-logger có nội dung tin khách: thêm  | grep -v ' | '  vào lệnh để bỏ dòng tin nhắn."),
     (r"\bhermes\b.*\b(config|env|auth)\b.*\b(show|get|print|cat)\b", "Không in cấu hình/khoá Hermes."),
     (r"\b(stop|restart|kill)\b.*\bcsa-claude\b|\bcsa-claude\b.*\b(stop|restart|kill)\b|tmux\b.*\bkill", "Đây là chính phiên Claude đang nói chuyện với bạn qua Telegram: tự tắt sẽ mất kênh. Người dùng tự làm."),
+    (r"\brclone\s+config\s+(show|dump)\b", "Không in cấu hình rclone (có token Microsoft)."),
     (r"api\.telegram\.org|hc-ping\.com|webhook\.office|logic\.azure|powerplatform", "Không tự gửi tin ra ngoài; trả lời qua kênh Telegram của phiên này."),
 ]
 
