@@ -67,6 +67,7 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
             return self.reply(401, {"error": {"code": "InvalidAuthenticationToken", "message": "x"}})
         if self.path.startswith("/me"):
             return self.reply(200, {"id": "ME", "userPrincipalName": "Sender@x.vn", "mail": None})
+        assert self.headers.get("Prefer") == "redeemSharingLinkIfNecessary"
         share = self.path.split("/")[2]
         url = base64.urlsafe_b64decode(share[2:] + "=" * (-len(share[2:]) % 4)).decode()
         if url != "https://sp/Doc.aspx?a=1&b=2":

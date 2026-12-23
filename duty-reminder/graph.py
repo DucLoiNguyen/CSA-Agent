@@ -14,7 +14,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-SCOPES = "User.Read Chat.Create ChatMessage.Send Files.Read.All offline_access"
+# Files.ReadWrite: quyền thấp nhất Graph nhận khi mở link chia sẻ (/shares). Mã chỉ đọc file, không ghi.
+# Không dùng Files.Read.All: chính sách mặc định của Microsoft bắt quản trị viên duyệt quyền đó.
+SCOPES = "User.Read Chat.Create ChatMessage.Send Files.ReadWrite offline_access"
 
 
 class GraphError(Exception):
@@ -103,10 +105,10 @@ class Graph:
 
     # ---------- gọi Graph ----------
 
-    def call(self, what: str, method: str, path: str, body: dict | None = None) -> dict:
+    def call(self, what: str, method: str, path: str, body: dict | None = None, **headers: str) -> dict:
         req = urllib.request.Request(_base("CSA_GRAPH_URL", "https://graph.microsoft.com/v1.0") + path, method=method,
                                      data=None if body is None else json.dumps(body).encode(),
-                                     headers={"Authorization": f"Bearer {self._bearer()}", "Content-Type": "application/json"})
+                                     headers={"Authorization": f"Bearer {self._bearer()}", "Content-Type": "application/json", **headers})
         return json.loads(_request(req, what) or b"{}")
 
     def me(self) -> dict:
@@ -119,7 +121,7 @@ class Graph:
     def download(self, share_url: str, dest: Path) -> None:
         # Link chép từ app có thể còn "&amp;"
         share = "u!" + base64.urlsafe_b64encode(html.unescape(share_url).encode()).decode().rstrip("=")
-        item = self.call("mở link SharePoint", "GET", f"/shares/{share}/driveItem")
+        item = self.call("mở link SharePoint", "GET", f"/shares/{share}/driveItem", Prefer="redeemSharingLinkIfNecessary")
         url = item.get("@microsoft.graph.downloadUrl")
         if not url:
             raise GraphError("link SharePoint không trỏ tới một file tải được")
