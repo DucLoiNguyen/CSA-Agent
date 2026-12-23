@@ -8,7 +8,7 @@ import tempfile
 import threading
 import unittest
 import urllib.parse
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
@@ -49,6 +49,7 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
     pending = 0              # số lần báo authorization_pending
     expired = False
     download_auth: list = []
+    modified = ""
 
     def reply(self, status, body):
         self.send_response(status)
@@ -62,8 +63,10 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
             return self.reply(200, cls.xlsx.read_bytes()) if cls.xlsx.exists() else self.reply(404, {})
         if self.headers.get("Authorization") != "Bearer AT":
             return self.reply(401, {"error": {"code": "InvalidAuthenticationToken", "message": "x"}})
-        if self.path.startswith("/me"):
+        if self.path.startswith("/me?"):
             return self.reply(200, {"userPrincipalName": "Reader@x.vn"})
+        if self.path == "/me/drive/root:/L%E1%BB%8Bch/a%20b.xlsx":
+            return self.reply(200, {"@microsoft.graph.downloadUrl": f"http://{self.headers['Host']}/download", "lastModifiedDateTime": cls.modified})
         assert self.headers.get("Prefer") == "redeemSharingLinkIfNecessary"
         share = self.path.split("/")[2]
         url = base64.urlsafe_b64decode(share[2:] + "=" * (-len(share[2:]) % 4)).decode()
@@ -216,6 +219,16 @@ class RemindTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
         self.assertIn("lịch lưu lúc", self.ms.sent[0][1][-1])
         self.assertEqual(len(self.ms.alerts), 1)
+
+    def test_doc_ban_sao_onedrive_va_bao_khi_cu(self):
+        os.environ["DUTY_ONEDRIVE_PATH"] = "/Lịch/a b.xlsx"
+        self.ms.modified = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
+        self.assertEqual((self.to(), self.ms.alerts), (["A", "B"], []))
+        self.ms.modified = "2020-01-01T00:00:00Z"
+        self.assertEqual(self.run_cmd("remind", "--when", "tomorrow", today=date(2026, 12, 23)), 0)
+        self.assertEqual(len(self.ms.alerts), 1)
+        self.assertIn("flow chép file có thể đã dừng", self.out.getvalue())
 
     def test_loi_cau_hinh(self):
         self.assertEqual(self.run_cmd("remind", "--when", "today", today=date(2027, 3, 1)), 1)

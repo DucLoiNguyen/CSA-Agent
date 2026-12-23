@@ -1,4 +1,4 @@
-"""Microsoft Graph bằng tài khoản người dùng (đăng nhập bằng mã thiết bị): chỉ để tải file theo link chia sẻ.
+"""Microsoft Graph bằng tài khoản người dùng (đăng nhập bằng mã thiết bị): chỉ để tải file lịch.
 
 Token lưu ở ~/.config/csa-duty-token.json (quyền 600). Ai có file này là đọc, sửa được file dưới tên bạn: không commit, không in ra.
 """
@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Files.ReadWrite: quyền thấp nhất Graph nhận khi mở link chia sẻ (/shares). Mã chỉ đọc file, không ghi.
@@ -109,12 +110,22 @@ class Graph:
                                      headers={"Authorization": f"Bearer {self._bearer()}", **headers})
         return json.loads(_request(req, what) or b"{}")
 
-    def download(self, share_url: str, dest: Path) -> None:
+    def download_shared(self, share_url: str, dest: Path) -> None:
+        """Mở link chia sẻ. File trên site nhóm có thể bị 403 với quyền Files.ReadWrite."""
         # Link chép từ app có thể còn "&amp;"
         share = "u!" + base64.urlsafe_b64encode(html.unescape(share_url).encode()).decode().rstrip("=")
-        item = self.call("mở link SharePoint", "GET", f"/shares/{share}/driveItem", Prefer="redeemSharingLinkIfNecessary")
+        self._save_item(self.call("mở link SharePoint", "GET", f"/shares/{share}/driveItem", Prefer="redeemSharingLinkIfNecessary"), dest)
+
+    def download_mine(self, path: str, dest: Path) -> float:
+        """Tải file trong OneDrive của tài khoản đăng nhập. Trả về số giờ từ lần sửa cuối."""
+        item = self.call("mở file OneDrive", "GET", "/me/drive/root:/" + urllib.parse.quote(path.strip("/")))
+        self._save_item(item, dest)
+        changed = datetime.fromisoformat(item["lastModifiedDateTime"].replace("Z", "+00:00"))
+        return (datetime.now(timezone.utc) - changed).total_seconds() / 3600
+
+    def _save_item(self, item: dict, dest: Path) -> None:
         url = item.get("@microsoft.graph.downloadUrl")
         if not url:
-            raise GraphError("link SharePoint không trỏ tới một file tải được")
+            raise GraphError("đường dẫn không trỏ tới một file tải được")
         # downloadUrl tự mang quyền, không gửi kèm token
         dest.write_bytes(_request(urllib.request.Request(url), "tải file lịch"))
