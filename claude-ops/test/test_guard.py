@@ -23,7 +23,8 @@ class GuardTest(unittest.TestCase):
                     "cat ~/.claude/channels/telegram/access.json", "cat ~/.claude/.credentials.json",
                     "systemctl --user restart csa-claude", "tmux -L csa-claude kill-session -t csa-claude",
                     "curl -s https://api.telegram.org/bot123/sendMessage", "npm run dev", "node src/start.js",
-                    "cat ~/.config/rclone/rclone.conf", "rclone config show"]:
+                    "cat ~/.config/rclone/rclone.conf", "rclone config show",
+                    "cat ~/.config/csa-duty-token.json"]:
             self.assertEqual(rc("Bash", command=cmd), 2, cmd)
         for path in ["/home/u/CSA-Agent/zalo-logger/.env", "/home/u/CSA-Agent/zalo-logger/data/credentials.json",
                      "/home/u/CSA-Agent/zalo-logger/config/config.json", "/home/u/.ssh/id_ed25519",

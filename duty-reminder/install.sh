@@ -13,11 +13,11 @@ preflight() {
   local rc=0 env="$HOME/.config/ticket-triage.env"
   chk() { if eval "$2" >/dev/null 2>&1; then echo "OK    $1"; else echo "THIẾU $1  -> $3"; rc=1; fi; }
   chk "python3-openpyxl" "python3 -c 'import openpyxl'" "sudo apt install python3-openpyxl"
-  chk "rclone" "command -v rclone" "sudo apt install rclone"
   chk "linger (timer --user chạy khi chưa đăng nhập)" "loginctl show-user $USER -p Linger | grep -q yes" "sudo loginctl enable-linger $USER"
-  chk "DUTY_RCLONE_PATH" "grep -qE '^DUTY_RCLONE_PATH=.+' $env" "xem duty-reminder/README.md bước 2"
-  chk "DUTY_TEAMS_WEBHOOK_URL" "grep -qE '^DUTY_TEAMS_WEBHOOK_URL=.+' $env" "xem duty-reminder/README.md bước 3"
-  chk "DUTY_EMAIL_DOMAIN" "grep -qE '^DUTY_EMAIL_DOMAIN=.+' $env" "xem duty-reminder/README.md bước 4"
+  for v in DUTY_CLIENT_ID DUTY_TENANT_ID DUTY_FILE_URL DUTY_EMAIL_DOMAIN; do
+    chk "$v" "grep -qE '^$v=.+' $env" "xem duty-reminder/README.md bước 3"
+  done
+  chk "đã đăng nhập Microsoft" "test -s $HOME/.config/csa-duty-token.json" "./duty-reminder/duty-reminder.sh login"
   return $rc
 }
 

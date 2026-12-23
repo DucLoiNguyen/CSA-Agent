@@ -49,11 +49,7 @@ def throttled(key: str, cooldown: float, state_dir: Path, now: float) -> bool:
 
 
 def send(url: str, title: str, text: str, timeout: float = 15) -> bool:
-    return post(url, build_payload(title, text), timeout)
-
-
-def post(url: str, payload: dict, timeout: float = 15) -> bool:
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps(build_payload(title, text)).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

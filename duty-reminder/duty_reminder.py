@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
-"""Nhắc lịch trực trên kênh Teams, đọc từ file Excel trên SharePoint (tải bằng rclone).
+"""Nhắc lịch trực: đọc file Excel trên SharePoint, nhắn riêng trên Teams cho từng người có ca (Microsoft Graph).
 
-  duty_reminder.py remind --when today|tomorrow [--dry-run] [--force]   nhắc người trực (timer gọi)
-  duty_reminder.py check [--days 14]                                    chỉ in: lịch đọc được, tên chưa có email
+  duty_reminder.py login                                       đăng nhập Microsoft một lần, bằng tài khoản sẽ gửi tin
+  duty_reminder.py check [--days 14]                           chỉ in: lịch đọc được, email từng người
+  duty_reminder.py test --to EMAIL                             gửi một tin thử
+  duty_reminder.py remind --when today|tomorrow [--dry-run]    nhắc người trực (timer gọi)
 
 Cấu hình bằng biến môi trường (~/.config/ticket-triage.env), xem duty-reminder/README.md:
-  DUTY_RCLONE_PATH        vd sharepoint:CSA/Lich truc.xlsx     (hoặc DUTY_FILE=<file trên máy>, để thử)
-  DUTY_TEAMS_WEBHOOK_URL  webhook của kênh nhận nhắc trực (bí mật)
-  DUTY_EMAIL_DOMAIN       tên miền email Teams; email = <ID ở sheet DanhMuc>@<tên miền>
-  DUTY_SHEET              tuỳ chọn, mặc định DangKy
-  DUTY_PEOPLE             tuỳ chọn, mặc định ~/.config/csa-duty-people.json: {"tên trên lịch": "email"}, ưu tiên hơn DanhMuc
-Lỗi kỹ thuật báo qua notify/notify.py (kênh cảnh báo của lớp 1), không đăng vào kênh nhắc trực.
-Mã thoát: 0 = xong; 1 = lỗi (systemd chạy lại, không gửi trùng).
+  DUTY_CLIENT_ID, DUTY_TENANT_ID   mã ứng dụng và mã tổ chức trên Microsoft Entra
+  DUTY_FILE_URL                    link SharePoint của file lịch  (hoặc DUTY_FILE=<file trên máy>, để thử)
+  DUTY_EMAIL_DOMAIN                tên miền email Teams; email = <ID ở sheet DanhMuc>@<tên miền>
+  DUTY_SHEET                       tuỳ chọn, mặc định DangKy
+  DUTY_PEOPLE                      tuỳ chọn, mặc định ~/.config/csa-duty-people.json: {"tên trên lịch": "email"}, ưu tiên hơn DanhMuc
+Lỗi và ca trống báo qua notify/notify.py (kênh cảnh báo của lớp 1, nếu có) và ghi vào journal.
+Mã thoát: 0 = xong; 1 = lỗi (systemd chạy lại, chỉ gửi tiếp người chưa nhận).
 """
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
-import subprocess
 import sys
 import unicodedata
 import warnings
@@ -33,7 +35,7 @@ import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "notify"))
 import notify  # noqa: E402
-import teams_notify  # noqa: E402
+from graph import Graph, GraphError  # noqa: E402
 
 WEEKDAYS = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")
 PEOPLE_SHEET = "DanhMuc"
@@ -159,27 +161,11 @@ def day_text(day: date) -> str:
     return f"{WEEKDAYS[day.weekday()]} {day:%d/%m/%Y}"
 
 
-def build_card(day: date, when: str, shifts: list[Shift], people: People, note: str = "") -> dict:
-    prefix = "Lịch trực hôm nay" if when == "today" else "Nhắc trước: lịch trực ngày mai"
-    entities: dict[str, dict] = {}
-    body = [{"type": "TextBlock", "text": f"{prefix}, {day_text(day)}", "weight": "Bolder", "size": "Medium", "wrap": True}]
-    for shift in shifts:
-        shown = []
-        for name in shift.people:
-            email = people.email(name)
-            if email:
-                tag = f"<at>{name}</at>"
-                entities[tag] = {"type": "mention", "text": tag, "mentioned": {"id": email, "name": name}}
-                shown.append(tag)
-            else:
-                shown.append(name)
-        who = ", ".join(shown) or "chưa có người trực"
-        body.append({"type": "TextBlock", "text": f"{shift.label}: {who}", "wrap": True})
-    if note:
-        body.append({"type": "TextBlock", "text": note, "isSubtle": True, "wrap": True})
-    card = {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4",
-            "body": body, "msteams": {"entities": list(entities.values())}}
-    return {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "content": card}]}
+def message_html(day: date, when: str, labels: list[str], note: str = "") -> str:
+    head = "Hôm nay bạn có ca trực" if when == "today" else "Nhắc trước: ngày mai bạn có ca trực"
+    items = "".join(f"<li>{html.escape(x)}</li>" for x in labels)
+    tail = f"<p><i>{html.escape(note)}</i></p>" if note else ""
+    return f"<p><b>{head}, {day_text(day)}</b></p><ul>{items}</ul>{tail}"
 
 
 # ---------- tải file ----------
@@ -190,38 +176,23 @@ def state_dir() -> Path:
     return path
 
 
-def download(remote: str, dest: Path) -> None:
-    # SharePoint có thể tự sửa file Office nên kích thước/mã băm lệch với thông tin nó báo; file hỏng sẽ lộ ra khi mở.
-    cmd = [os.environ.get("CSA_RCLONE", "rclone"), "copyto", remote, str(dest), "--ignore-size", "--ignore-checksum", "--retries", "2"]
-    try:
-        done = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-    except FileNotFoundError as exc:
-        raise DutyError("chưa cài rclone (sudo apt install rclone)") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise DutyError("rclone quá 120 giây chưa tải xong") from exc
-    if done.returncode != 0 or not dest.exists():
-        last = (done.stderr.strip().splitlines() or ["không rõ lý do"])[-1]
-        raise DutyError(f"rclone không tải được file (mã {done.returncode}): {last[:300]}")
-
-
-def load_schedule() -> Schedule:
+def load_schedule(graph: Graph | None = None) -> Schedule:
     """Tải hoặc đọc bản mới lỗi thì dùng bản tốt gần nhất, có ghi chú trong tin và cảnh báo người vận hành."""
     sheet = os.environ.get("DUTY_SHEET", "").strip() or "DangKy"
     local = os.environ.get("DUTY_FILE", "").strip()
     if local:
         return read_schedule(Path(local), sheet)
-    remote = os.environ.get("DUTY_RCLONE_PATH", "").strip()
-    if not remote:
-        raise DutyError("chưa đặt DUTY_RCLONE_PATH (xem duty-reminder/README.md)")
+    url = os.environ.get("DUTY_FILE_URL", "").strip()
+    if not url:
+        raise DutyError("chưa đặt DUTY_FILE_URL (xem duty-reminder/README.md)")
     good, fresh = state_dir() / "lich-truc.xlsx", state_dir() / "lich-truc.new.xlsx"
     fresh.unlink(missing_ok=True)
     try:
-        download(remote, fresh)
+        (graph or Graph()).download(url, fresh)
         schedule = read_schedule(fresh, sheet)
         fresh.replace(good)
-        os.utime(good)  # rclone giữ giờ sửa của SharePoint; ở đây cần giờ tải
         return schedule
-    except DutyError as exc:
+    except (DutyError, GraphError) as exc:
         if not good.exists():
             raise
         saved = datetime.fromtimestamp(good.stat().st_mtime, tz()).strftime("%H:%M %d/%m/%Y")
@@ -246,29 +217,48 @@ def alert(text: str) -> None:
         notify.main(["--title", "Nhắc lịch trực: cần xem", "--text", text, "--key", f"duty:{text[:80]}", "--cooldown", "10800"])
 
 
-def cmd_remind(when: str, dry_run: bool, force: bool, today: date) -> int:
+def cmd_remind(when: str, dry_run: bool, today: date) -> int:
     day = today + timedelta(days=1 if when == "tomorrow" else 0)
-    marker = state_dir() / f"sent-{when}-{day.isoformat()}"
-    if marker.exists() and not (force or dry_run):
-        print(f"Đã nhắc lịch {day_text(day)} rồi, bỏ qua (--force để gửi lại).")
-        return 0
-    url = os.environ.get("DUTY_TEAMS_WEBHOOK_URL", "").strip()
-    if not url and not dry_run:
-        raise DutyError("chưa đặt DUTY_TEAMS_WEBHOOK_URL (xem duty-reminder/README.md)")
-    schedule = load_schedule()
+    local_only = dry_run and os.environ.get("DUTY_FILE")
+    graph = None if local_only else Graph()
+    schedule = load_schedule(graph)
     shifts = schedule.days.get(day)
     if not shifts:
         raise DutyError(f"file lịch trực không có ngày {day_text(day)}")
     people = People.load(schedule.ids)
-    payload = build_card(day, when, shifts, people, schedule.note)
-    if dry_run:
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return 0
-    if not teams_notify.post(url, payload):
-        raise DutyError("không gửi được tin nhắc trực vào Teams")
-    marker.touch()
-    missing = sorted({n for s in shifts for n in s.people if not people.email(n)})
-    print(f"Đã nhắc lịch {day_text(day)}." + (f" Chưa @tag được: {', '.join(missing)}" if missing else ""))
+    todo: dict[str, list[str]] = {}
+    problems = [f"chưa có người trực: {s.label}" for s in shifts if not s.people]
+    for shift in shifts:
+        for name in shift.people:
+            email = people.email(name)
+            if email:
+                todo.setdefault(email, []).append(shift.label)
+            else:
+                problems.append(f"chưa có email của {name}, không nhắn được ({shift.label})")
+
+    marker = state_dir() / f"sent-{when}-{day.isoformat()}.json"
+    sent: list[str] = json.loads(marker.read_text()) if marker.exists() else []
+    failed = []
+    for email, labels in todo.items():
+        if dry_run:
+            print(f"[dry-run] {email}: {message_html(day, when, labels, schedule.note)}")
+        elif email in sent:
+            print(f"{email}: đã nhắc rồi, bỏ qua.")
+        elif graph.is_me(email):
+            problems.append(f"{email} là tài khoản gửi, Teams không tự nhắn cho mình được ({', '.join(labels)})")
+        else:
+            try:
+                graph.send_chat(email, message_html(day, when, labels, schedule.note))
+            except GraphError as exc:
+                failed.append(str(exc))
+                continue
+            sent.append(email)
+            marker.write_text(json.dumps(sent))
+            print(f"{email}: đã nhắc {', '.join(labels)}.")
+    if problems:
+        alert(f"Lịch trực {day_text(day)}: " + "; ".join(problems))
+    if failed:
+        raise DutyError("không nhắn được: " + "; ".join(failed))
     return 0
 
 
@@ -284,7 +274,7 @@ def cmd_check(days: int, today: date) -> int:
         names.update(n for s in shifts for n in s.people)
         print(f"{day_text(day)}: " + ("; ".join(f"{s.label}: {', '.join(s.people) or '(trống)'}" for s in shifts) or "(không có trong file)"))
     for name in sorted(names):
-        print(f"{name} -> {people.email(name) or 'CHƯA CÓ EMAIL, sẽ không @tag được'}")
+        print(f"{name} -> {people.email(name) or 'CHƯA CÓ EMAIL, sẽ không nhắn được'}")
     return 0
 
 
@@ -293,8 +283,9 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     remind = sub.add_parser("remind")
     remind.add_argument("--when", choices=("today", "tomorrow"), required=True)
-    remind.add_argument("--dry-run", action="store_true", help="chỉ in thẻ Teams, không gửi, không cảnh báo")
-    remind.add_argument("--force", action="store_true", help="gửi lại dù đã nhắc")
+    remind.add_argument("--dry-run", action="store_true", help="chỉ in tin, không gửi, không cảnh báo")
+    sub.add_parser("login")
+    sub.add_parser("test").add_argument("--to", required=True, metavar="EMAIL")
     check = sub.add_parser("check")
     check.add_argument("--days", type=int, default=14)
     args = ap.parse_args(argv)
@@ -302,10 +293,17 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     global alerts_on
     alerts_on = args.cmd == "remind" and not args.dry_run
     try:
+        if args.cmd == "login":
+            print(f"Đã đăng nhập: {Graph().login()}. Tin nhắc sẽ hiện là do tài khoản này gửi.")
+            return 0
+        if args.cmd == "test":
+            Graph().send_chat(args.to, "<p>Tin thử của hệ thống nhắc lịch trực.</p>")
+            print(f"Đã gửi tin thử tới {args.to}.")
+            return 0
         if args.cmd == "check":
             return cmd_check(args.days, today)
-        return cmd_remind(args.when, args.dry_run, args.force, today)
-    except DutyError as exc:
+        return cmd_remind(args.when, args.dry_run, today)
+    except (DutyError, GraphError) as exc:
         alert(str(exc))
         return 1
 
