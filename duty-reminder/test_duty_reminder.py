@@ -196,6 +196,35 @@ class RemindTest(unittest.TestCase):
             self.assertIn(text, self.out.getvalue())
         self.assertEqual(len(self.ms.alerts), 1)
 
+    def test_nguoi_phan_lich_nhan_tong_hop(self):
+        os.environ["DUTY_SUMMARY_TO"] = "B"
+        for _ in range(2):
+            self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
+        self.assertEqual(self.to(), ["A", "B", "B"])  # tin ca của mình và tin tổng hợp, mỗi tin một lần
+        self.assertEqual(self.ms.sent[2][1], ["Lịch trực hôm nay, thứ Năm 24/12/2026", "Sáng (7h-12h): A", "Chiều (12h-18h): B, A", "Tối (18h-24h): B"])
+
+    def test_ca_trong_thi_bao_nguoi_phan_lich(self):
+        os.environ.update(DUTY_SUMMARY_TO="B", DUTY_UNASSIGNED_TO="B, A")
+        make_book(self.ms.xlsx, thu=("A", None, None))
+        eve = date(2026, 12, 23)
+        self.assertEqual(self.run_cmd("remind", "--when", "tomorrow", today=eve), 0)
+        self.assertEqual(self.to(), ["A", "B"])  # hôm trước chỉ có tin tổng hợp
+        self.assertIn("Tối (18h-24h): chưa phân công", self.ms.sent[1][1])
+        self.ms.sent.clear()
+        self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
+        want = ["Lịch trực chưa được phân công", "thứ Năm 24/12/2026: Chiều (12h-18h), Tối (18h-24h)"]
+        self.assertEqual(self.ms.sent[2:], [("B", want), ("A", want)])
+        self.assertEqual(self.ms.alerts, [])
+
+    def test_trong_ca_ngay_hoac_khong_co_ngay_thi_chi_mot_tin(self):
+        os.environ.update(DUTY_SUMMARY_TO="B", DUTY_UNASSIGNED_TO="B,A")
+        make_book(self.ms.xlsx, thu=(None, None, None))
+        self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
+        self.assertEqual(self.to(), ["B", "A"])
+        self.ms.sent.clear()
+        self.assertEqual(self.run_cmd("remind", "--when", "today", today=date(2027, 3, 1)), 0)
+        self.assertEqual([m[1] for _, m in self.ms.sent], ["thứ Hai 01/03/2027: file lịch chưa có ngày này"] * 2)
+
     def test_mot_nguoi_loi_thi_lan_sau_chi_gui_nguoi_do(self):
         self.ms.broken = {"A"}
         self.assertEqual(self.run_cmd("remind", "--when", "today"), 1)
@@ -273,6 +302,8 @@ class RemindTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("test", "--to", "a"), 0)
         self.assertEqual(self.to(), ["A"])
         self.assertEqual(self.run_cmd("test", "--to", "Z"), 1)
+        self.assertEqual(self.run_cmd("test", "--to", "A", "--when", "today"), 0)
+        self.assertEqual(self.ms.sent[1][1][:2], ["Tin thử: lịch trực hôm nay, thứ Năm 24/12/2026", "Sáng (7h-12h): A"])
 
 
 if __name__ == "__main__":

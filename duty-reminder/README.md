@@ -5,8 +5,10 @@
 |---|---|
 | 17:00 | người trực ngày mai |
 | 6:30 | người trực hôm nay (trước ca sáng 7h) |
+| 17:00 và 6:30 | `DUTY_SUMMARY_TO` (người phân lịch): một tin gồm ca của mọi người trong ngày đó |
+| 6:30, khi hôm đó còn ca trống | `DUTY_UNASSIGNED_TO`: "Lịch trực chưa được phân công" kèm tên ca |
 
-Mỗi người nhận một tin gồm mọi ca của mình trong ngày. Người không có ca không nhận gì.
+Mỗi người nhận một tin gồm mọi ca của mình trong ngày. Người không có ca và không nằm trong hai danh sách trên thì không nhận gì.
 
 ## File Excel
 - Sheet `DangKy`: mỗi tuần một khối, dòng đầu có ô `Ca` và 7 ô ngày, bên dưới là `Sáng`/`Chiều`/`Tối`. Dòng `Âm lịch` được bỏ qua. Một ô nhiều người thì cách nhau bằng dấu phẩy.
@@ -24,10 +26,12 @@ Không đọc `DuLieu` và `LichTuan` vì hai sheet đó là công thức, có t
    DUTY_CLIENT_ID=<Application (client) ID>
    DUTY_TENANT_ID=<Directory (tenant) ID>
    DUTY_ONEDRIVE_PATH='Lich_truc_OT.xlsx'
+   DUTY_SUMMARY_TO='<người phân lịch>'
+   DUTY_UNASSIGNED_TO='<người phân lịch>,<người vận hành>'
    ```
    Đây là bản sao file lịch trong OneDrive của tài khoản đăng nhập, vì `Files.ReadWrite` không mở được file nằm trên site nhóm (403), còn `Files.Read.All` cần quản trị viên duyệt. Giữ bản sao luôn mới bằng một flow Power Automate:
    - Chép tay file gốc vào OneDrive một lần (Copy to > My files).
-   - Scheduled cloud flow, Recurrence 15 phút; SharePoint **Get file content** (chọn file gốc); OneDrive for Business **Update file** (chọn bản sao, File Content = kết quả bước trước).
+   - Scheduled cloud flow, Recurrence 15 phút; SharePoint **Get file content** (chọn file gốc); OneDrive for Business **Update file** (chọn bản sao, File Content = kết quả bước trước; Settings > tắt **Allow chunking**, nếu để bật thì báo `InvalidProtocolResponse`).
    Bản sao quá 24 giờ chưa cập nhật thì có cảnh báo.
 
    **Khi quản trị viên đã duyệt `Files.Read.All`** thì đọc thẳng file gốc, không cần bản sao và flow: thay dòng `DUTY_ONEDRIVE_PATH` bằng `DUTY_FILE_SCOPE=Files.Read.All` và `DUTY_FILE_URL='<link từ nút Copy link>'`, rồi `login` lại.
@@ -39,7 +43,7 @@ Không đọc `DuLieu` và `LichTuan` vì hai sheet đó là công thức, có t
 5. Đăng nhập một lần bằng tài khoản xem được file lịch: `./duty-reminder/duty-reminder.sh login`
 6. `./duty-reminder/install.sh preflight`
 7. Xem lịch đọc được và ai chưa có webhook, chưa gửi gì: `./duty-reminder/duty-reminder.sh check`
-8. Gửi một tin thử cho từng người: `./duty-reminder/duty-reminder.sh test --to <tên trên lịch>`
+8. Gửi một tin thử cho từng người: `./duty-reminder/duty-reminder.sh test --to <tên trên lịch>` (thêm `--when today` để gửi kèm lịch cả ngày)
 9. Bật: `./duty-reminder/install.sh timer`
 
 Tuỳ chọn: `DUTY_SHEET=<tên>` (mặc định `DangKy`), `DUTY_FILE=/duong/dan.xlsx` (đọc file trên máy, để thử). Đổi giờ: sửa `systemd/*.timer` rồi chạy lại bước 9.
@@ -50,7 +54,7 @@ Tuỳ chọn: `DUTY_SHEET=<tên>` (mặc định `DangKy`), `DUTY_FILE=/duong/da
 - `~/.config/csa-duty-token.json` (đọc, sửa file dưới tên bạn) và `~/.config/csa-duty-webhooks.json` (ai có URL là gửi tin được) là bí mật: không commit, không dán vào chat.
 
 ## Khi có lỗi
-Lỗi, ca trống và người thiếu webhook được ghi vào journal, và gửi vào kênh cảnh báo của lớp 1 nếu `notify/` đã cấu hình.
+Lỗi, người thiếu webhook (và ca trống, khi chưa đặt `DUTY_UNASSIGNED_TO`) được ghi vào journal, và gửi vào kênh cảnh báo của lớp 1 nếu `notify/` đã cấu hình.
 - Không tải hoặc không đọc được file mới: dùng bản tốt gần nhất, trong tin có ghi giờ lưu.
 - Gửi lỗi: chạy lại sau 5 phút, tối đa 3 lần, chỉ gửi tiếp cho người chưa nhận. Webhook trả mã 202 ngay khi nhận, nên lỗi bên trong flow phải xem ở lịch sử chạy của flow.
 - Log: `journalctl --user -u 'csa-duty@*' -n 30 --no-pager`

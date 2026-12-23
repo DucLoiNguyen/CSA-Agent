@@ -3,7 +3,7 @@
 
   duty_reminder.py login                                       đăng nhập Microsoft một lần, để đọc file lịch
   duty_reminder.py check [--days 14]                           chỉ in: lịch đọc được, ai chưa có webhook
-  duty_reminder.py test --to TÊN                               gửi một tin thử cho một người
+  duty_reminder.py test --to TÊN [--when today|tomorrow]       gửi một tin thử cho một người (--when: kèm lịch cả ngày)
   duty_reminder.py remind --when today|tomorrow [--dry-run]    nhắc người trực (timer gọi)
 
 Cấu hình bằng biến môi trường (~/.config/ticket-triage.env), xem duty-reminder/README.md:
@@ -13,7 +13,9 @@ Cấu hình bằng biến môi trường (~/.config/ticket-triage.env), xem duty
   DUTY_FILE_SCOPE                  tuỳ chọn, Files.ReadWrite (mặc định) hoặc Files.Read.All (cần cho DUTY_FILE_URL trên site nhóm)
   DUTY_SHEET                       tuỳ chọn, mặc định DangKy
   DUTY_WEBHOOKS                    tuỳ chọn, mặc định ~/.config/csa-duty-webhooks.json: {"tên trên lịch": "URL webhook"} (bí mật)
-Lỗi và ca trống báo qua notify/notify.py (kênh cảnh báo của lớp 1, nếu có) và ghi vào journal.
+  DUTY_SUMMARY_TO                  tuỳ chọn, "Tên 1,Tên 2": nhận lịch của mọi người mỗi lần nhắc
+  DUTY_UNASSIGNED_TO               tuỳ chọn, "Tên 1,Tên 2": 6:30 mà hôm đó còn ca trống thì nhận "Lịch trực chưa được phân công"
+Lỗi (và ca trống, khi chưa đặt hai biến trên) báo qua notify/notify.py (kênh cảnh báo của lớp 1, nếu có) và ghi vào journal.
 Mã thoát: 0 = xong; 1 = lỗi (systemd chạy lại, chỉ gửi tiếp người chưa nhận).
 """
 from __future__ import annotations
@@ -214,43 +216,82 @@ def alert(text: str) -> None:
         notify.main(["--title", "Nhắc lịch trực: cần xem", "--text", text, "--key", f"duty:{text[:80]}", "--cooldown", "10800"])
 
 
+def people_from(var: str) -> list[str]:
+    return [tidy(x) for x in os.environ.get(var, "").split(",") if x.strip()]
+
+
+def summary_lines(shifts: list[Shift]) -> list[str]:
+    return [f"{s.label}: {', '.join(s.people) or 'chưa phân công'}" for s in shifts]
+
+
 def cmd_remind(when: str, dry_run: bool, today: date) -> int:
-    day = today + timedelta(days=1 if when == "tomorrow" else 0)
+    is_today = when == "today"
+    day = today + timedelta(days=0 if is_today else 1)
     schedule = load_schedule()
-    shifts = schedule.days.get(day)
-    if not shifts:
+    shifts = schedule.days.get(day, [])
+    summary_to = people_from("DUTY_SUMMARY_TO")
+    unassigned_to = people_from("DUTY_UNASSIGNED_TO") if is_today else []
+    if not shifts and not unassigned_to:
         raise DutyError(f"file lịch trực không có ngày {day_text(day)}")
+
+    # (khoá chống gửi trùng, người nhận, tiêu đề, các dòng)
+    messages: list[tuple[str, str, str, list[str]]] = []
     todo: dict[str, list[str]] = {}
     for shift in shifts:
         for name in shift.people:
             todo.setdefault(name, []).append(shift.label)
-    title = ("Hôm nay bạn có ca trực, " if when == "today" else "Nhắc trước: ngày mai bạn có ca trực, ") + day_text(day)
+    title = ("Hôm nay bạn có ca trực, " if is_today else "Nhắc trước: ngày mai bạn có ca trực, ") + day_text(day)
+    messages += [(name, name, title, labels) for name, labels in todo.items()]
+    if shifts and (todo or not unassigned_to):  # trống cả ngày thì tin "chưa được phân công" bên dưới là đủ
+        title = f"Lịch trực {'hôm nay' if is_today else 'ngày mai'}, {day_text(day)}"
+        messages += [(f"{name}|tổng hợp", name, title, summary_lines(shifts)) for name in summary_to]
+    empty = [s.label for s in shifts if not s.people]
+    if empty or not shifts:
+        lines = [f"{day_text(day)}: {', '.join(empty) or 'file lịch chưa có ngày này'}"]
+        messages += [(f"{name}|trống", name, "Lịch trực chưa được phân công", lines) for name in unassigned_to]
     if dry_run:
-        for name, labels in todo.items():
-            print(f"[dry-run] {name}: {title}: {', '.join(labels)}")
+        for _, name, title, lines in messages:
+            print(f"[dry-run] {name}: {title}: {'; '.join(lines)}")
         return 0
 
     hooks = Webhooks.load()
-    problems = [f"chưa có người trực: {s.label}" for s in shifts if not s.people]
+    # Đã có người nhận tin về ca trống thì không báo thêm vào kênh vận hành
+    problems = [] if (unassigned_to or (summary_to and not is_today)) else [f"chưa có người trực: {x}" for x in empty]
     marker = state_dir() / f"sent-{when}-{day.isoformat()}.json"
     sent: list[str] = json.loads(marker.read_text()) if marker.exists() else []
     failed = []
-    for name, labels in todo.items():
+    for key, name, title, lines in messages:
         url = hooks.url(name)
-        if name in sent:
-            print(f"{name}: đã nhắc rồi, bỏ qua.")
+        if key in sent:
+            print(f"{key}: đã gửi rồi, bỏ qua.")
         elif not url:
-            problems.append(f"{name} chưa có webhook, không nhắc được ({', '.join(labels)})")
-        elif teams_notify.post(url, build_card(title, labels, schedule.note)):
-            sent.append(name)
+            problems.append(f"{name} chưa có webhook, không gửi được ({'; '.join(lines)})")
+        elif teams_notify.post(url, build_card(title, lines, schedule.note)):
+            sent.append(key)
             marker.write_text(json.dumps(sent))
-            print(f"{name}: đã nhắc {', '.join(labels)}.")
+            print(f"{key}: đã gửi {'; '.join(lines)}.")
         else:
-            failed.append(name)
+            failed.append(key)
     if problems:
         alert(f"Lịch trực {day_text(day)}: " + "; ".join(problems))
     if failed:
         raise DutyError(f"gửi webhook lỗi: {', '.join(failed)}")
+    return 0
+
+
+def cmd_test(name: str, when: str | None, today: date) -> int:
+    url = Webhooks.load().url(name)
+    if not url:
+        raise DutyError(f"{name} chưa có webhook")
+    card = build_card("Tin thử của hệ thống nhắc lịch trực", ["Nhận được tin này là đã cài đúng."])
+    if when:
+        day = today + timedelta(days=1 if when == "tomorrow" else 0)
+        schedule = load_schedule()
+        lines = summary_lines(schedule.days.get(day, [])) or ["file lịch chưa có ngày này"]
+        card = build_card(f"Tin thử: lịch trực {'ngày mai' if when == 'tomorrow' else 'hôm nay'}, {day_text(day)}", lines, schedule.note)
+    if not teams_notify.post(url, card):
+        raise DutyError(f"gửi webhook lỗi: {name}")
+    print(f"Đã gửi tin thử cho {name}. Không thấy tin thì xem lịch sử chạy của flow.")
     return 0
 
 
@@ -259,7 +300,7 @@ def cmd_check(days: int, today: date) -> int:
     hooks = Webhooks.load()
     if schedule.note:
         print(schedule.note)
-    names: set[str] = set()
+    names = {*people_from("DUTY_SUMMARY_TO"), *people_from("DUTY_UNASSIGNED_TO")}
     for i in range(days):
         day = today + timedelta(days=i)
         shifts = schedule.days.get(day, [])
@@ -277,7 +318,9 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     remind.add_argument("--when", choices=("today", "tomorrow"), required=True)
     remind.add_argument("--dry-run", action="store_true", help="chỉ in tin, không gửi, không cảnh báo")
     sub.add_parser("login")
-    sub.add_parser("test").add_argument("--to", required=True, metavar="TÊN")
+    test = sub.add_parser("test")
+    test.add_argument("--to", required=True, metavar="TÊN")
+    test.add_argument("--when", choices=("today", "tomorrow"), help="gửi thử lịch của cả ngày đó")
     check = sub.add_parser("check")
     check.add_argument("--days", type=int, default=14)
     args = ap.parse_args(argv)
@@ -290,13 +333,7 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
             print(f"Đã đăng nhập: {graph.login()}. Quyền được cấp: {graph.granted or 'không rõ'}.")
             return 0
         if args.cmd == "test":
-            url = Webhooks.load().url(args.to)
-            if not url:
-                raise DutyError(f"{args.to} chưa có webhook")
-            if not teams_notify.post(url, build_card("Tin thử của hệ thống nhắc lịch trực", ["Nhận được tin này là đã cài đúng."])):
-                raise DutyError(f"gửi webhook lỗi: {args.to}")
-            print(f"Đã gửi tin thử cho {args.to}. Không thấy tin thì xem lịch sử chạy của flow.")
-            return 0
+            return cmd_test(args.to, args.when, today)
         if args.cmd == "check":
             return cmd_check(args.days, today)
         return cmd_remind(args.when, args.dry_run, today)
