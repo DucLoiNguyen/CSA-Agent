@@ -40,7 +40,9 @@ def _request(req: urllib.request.Request, what: str) -> bytes:
             err = ""
         if isinstance(err, dict):
             err = f"{err.get('code', '')}: {err.get('message', '')}"
-        raise GraphError(f"{what}: HTTP {exc.code} {str(err)[:200]}".rstrip()) from exc
+        # request-id để quản trị viên tra nhật ký, không phải bí mật
+        rid = exc.headers.get("request-id", "") if exc.headers else ""
+        raise GraphError(f"{what}: HTTP {exc.code} {str(err)[:200]}".rstrip() + (f" (request-id {rid})" if rid else "")) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise GraphError(f"{what}: lỗi mạng ({type(exc).__name__})") from exc
 
@@ -57,6 +59,7 @@ class Graph:
         self.scopes = f"User.Read {file_scope} offline_access"
         self.token_file = Path(os.environ.get("DUTY_TOKEN_FILE", str(Path.home() / ".config/csa-duty-token.json")))
         self._access = ""
+        self.granted = ""  # quyền Microsoft thực cấp, có thể khác quyền đã xin
 
     # ---------- đăng nhập ----------
 
@@ -85,6 +88,7 @@ class Graph:
 
     def _save(self, token: dict) -> None:
         self._access = token["access_token"]
+        self.granted = token.get("scope", "")
         if not token.get("refresh_token"):
             raise GraphError("Microsoft không trả refresh token: kiểm tra quyền offline_access của ứng dụng")
         self.token_file.parent.mkdir(parents=True, exist_ok=True)
@@ -110,16 +114,21 @@ class Graph:
 
     # ---------- gọi Graph ----------
 
+    def _send(self, what: str, method: str, path: str) -> bytes:
+        req = urllib.request.Request(_base("CSA_GRAPH_URL", "https://graph.microsoft.com/v1.0") + path, method=method)
+        # unredirected: Graph chuyển hướng sang máy chủ tải file, không gửi token sang đó
+        req.add_unredirected_header("Authorization", f"Bearer {self._bearer()}")
+        return _request(req, what)
+
     def call(self, what: str, method: str, path: str) -> dict:
-        req = urllib.request.Request(_base("CSA_GRAPH_URL", "https://graph.microsoft.com/v1.0") + path, method=method,
-                                     headers={"Authorization": f"Bearer {self._bearer()}"})
-        return json.loads(_request(req, what) or b"{}")
+        return json.loads(self._send(what, method, path) or b"{}")
 
     def download_shared(self, share_url: str, dest: Path) -> None:
-        """Mở link chia sẻ. File trên site nhóm cần quyền Files.Read.All, thiếu thì 403."""
+        """Tải file từ link chia sẻ. Gọi thẳng /content: theo tài liệu Microsoft chỉ cần quyền đọc,
+        còn lấy thông tin link (/shares/{id}) đòi tối thiểu Files.ReadWrite."""
         # Link chép từ app có thể còn "&amp;"
         share = "u!" + base64.urlsafe_b64encode(html.unescape(share_url).encode()).decode().rstrip("=")
-        self._save_item(self.call("mở link SharePoint", "GET", f"/shares/{share}/driveItem"), dest)
+        dest.write_bytes(self._send("tải file SharePoint", "GET", f"/shares/{share}/driveItem/content"))
 
     def download_mine(self, path: str, dest: Path) -> float:
         """Tải file trong OneDrive của tài khoản đăng nhập. Trả về số giờ từ lần sửa cuối."""

@@ -72,7 +72,11 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
         url = base64.urlsafe_b64decode(share[2:] + "=" * (-len(share[2:]) % 4)).decode()
         if url != "https://sp/Doc.aspx?a=1&b=2":
             return self.reply(404, {"error": {"code": "itemNotFound", "message": url}})
-        self.reply(200, {"@microsoft.graph.downloadUrl": f"http://{self.headers['Host']}/download"})
+        if not self.path.endswith("/driveItem/content"):  # lấy thông tin link đòi quyền ghi
+            return self.reply(403, {"error": {"code": "accessDenied", "message": "Access denied"}})
+        self.send_response(302)
+        self.send_header("Location", f"http://{self.headers['Host']}/download")
+        self.end_headers()
 
     def do_POST(self):
         cls = FakeMicrosoft
@@ -91,7 +95,7 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
             if cls.expired:
                 return self.reply(400, {"error": "invalid_grant"})
             ok = form.get("device_code") == "DC" or form.get("refresh_token") == "RT"
-            return self.reply(200, {"access_token": "AT", "refresh_token": "RT"}) if ok else self.reply(400, {"error": "bad"})
+            return self.reply(200, {"access_token": "AT", "refresh_token": "RT", "scope": "Files.Read.All User.Read"}) if ok else self.reply(400, {"error": "bad"})
         name = self.path.removeprefix("/hook/")
         if name in cls.broken:
             return self.reply(500, {})

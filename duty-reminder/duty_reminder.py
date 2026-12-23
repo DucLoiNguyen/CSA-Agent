@@ -286,7 +286,8 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     alerts_on = args.cmd == "remind" and not args.dry_run
     try:
         if args.cmd == "login":
-            print(f"Đã đăng nhập: {Graph().login()}.")
+            graph = Graph()
+            print(f"Đã đăng nhập: {graph.login()}. Quyền được cấp: {graph.granted or 'không rõ'}.")
             return 0
         if args.cmd == "test":
             url = Webhooks.load().url(args.to)
