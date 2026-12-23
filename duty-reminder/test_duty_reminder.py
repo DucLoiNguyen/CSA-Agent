@@ -8,7 +8,7 @@ import tempfile
 import threading
 import unittest
 import urllib.parse
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
@@ -133,6 +133,22 @@ class ReadTest(unittest.TestCase):
             dr.read_schedule(self.xlsx, "DangKy")
 
 
+class SpanTest(unittest.TestCase):
+    def test_gio_ca(self):
+        def span(label):
+            return [f"{x:%d %H:%M}" for x in dr.Shift(label, ()).span(THU)]
+        self.assertEqual(span("Chiều (13h30-18h)"), ["24 13:30", "24 18:00"])
+        self.assertEqual(span("Tối (18h-24h)"), ["24 18:00", "25 00:00"])
+        self.assertEqual(span("Đêm (22:00 - 6:00)"), ["24 22:00", "25 06:00"])
+        with self.assertRaisesRegex(dr.DutyError, "không ghi giờ"):
+            span("Sáng")
+
+    def test_ca_bat_dau_luc_0h_nhac_tu_hom_truoc(self):
+        book = dr.Schedule({THU: [dr.Shift("Đêm (0h-7h)", ("A",))], THU + timedelta(days=1): [dr.Shift("Đêm (0h-7h)", ("B",))]})
+        due = dr.due_shifts(book, datetime(2026, 12, 24, 23, 45, tzinfo=dr.tz()))
+        self.assertEqual([(d.day, s.people, on) for d, s, on in due], [(25, ("B",), False)])
+
+
 class WebhooksTest(unittest.TestCase):
     def test_khop_ten(self):
         w = dr.Webhooks({"Đức": "u1", "Hòa": "u2", "Hoa": "u3", "Hoàng TT": "u4", "Trống": ""})
@@ -168,74 +184,78 @@ class RemindTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         make_book(ms.xlsx, thu=("A", "B, A", "B"))
 
-    def run_cmd(self, *args, today=THU):
+    def run_cmd(self, *args, today=THU, at="06:45"):
         self.out = io.StringIO()
+        now = datetime.combine(today, time.fromisoformat(at), dr.tz())
         with contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.out):
-            return dr.main(list(args), today=today)
+            return dr.main(list(args), now=now)
 
     def to(self):
         return [e for e, _ in self.ms.sent]
 
-    def test_nhan_rieng_moi_nguoi_mot_tin_mot_lan(self):
-        for _ in range(2):
-            self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        title = "Hôm nay bạn có ca trực, thứ Năm 24/12/2026"
-        self.assertEqual(self.ms.sent, [("A", [title, "Sáng (7h-12h)", "Chiều (12h-18h)"]), ("B", [title, "Chiều (12h-18h)", "Tối (18h-24h)"])])
+    def test_moi_ca_nhac_truoc_15_phut_mot_lan(self):
+        got = {}
+        for minute in range(0, 24 * 60, 15):  # như timer chạy cả ngày
+            at = f"{minute // 60:02}:{minute % 60:02}"
+            self.assertEqual(self.run_cmd("remind", at=at), 0)
+            if self.ms.sent:
+                got[at] = self.ms.sent[:]
+                self.ms.sent.clear()
+        title, day = "Sắp đến ca trực của bạn", "thứ Năm 24/12/2026"
+        self.assertEqual(got, {
+            "06:45": [("A", [title, f"Sáng (7h-12h), {day}"])],
+            "11:45": [("B", [title, f"Chiều (12h-18h), {day}"]), ("A", [title, f"Chiều (12h-18h), {day}"])],
+            "17:45": [("B", [title, f"Tối (18h-24h), {day}"])],
+        })
         self.assertEqual(self.ms.alerts, [])
         self.assertEqual(set(self.ms.download_auth), {None})  # không gửi token cho máy chủ tải file
 
-    def test_nhac_truoc_mot_ngay(self):
-        self.assertEqual(self.run_cmd("remind", "--when", "tomorrow", today=date(2026, 12, 23)), 0)
-        self.assertIn("ngày mai bạn có ca trực, thứ Năm 24/12", self.ms.sent[0][1][0])
-
-    def test_ca_trong_va_thieu_webhook_thi_canh_bao(self):
-        make_book(self.ms.xlsx, thu=("A", "C", None))
-        self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        self.assertEqual(self.to(), ["A"])
-        for text in ("chưa có người trực: Tối", "C chưa có webhook"):
-            self.assertIn(text, self.out.getvalue())
-        self.assertEqual(len(self.ms.alerts), 1)
-
-    def test_nguoi_phan_lich_nhan_tong_hop(self):
+    def test_nguoi_phan_lich_duoc_bao_moi_ca(self):
         os.environ["DUTY_SUMMARY_TO"] = "B"
-        for _ in range(2):
-            self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        self.assertEqual(self.to(), ["A", "B", "B"])  # tin ca của mình và tin tổng hợp, mỗi tin một lần
-        self.assertEqual(self.ms.sent[2][1], ["Lịch trực hôm nay, thứ Năm 24/12/2026", "Sáng (7h-12h): A", "Chiều (12h-18h): B, A", "Tối (18h-24h): B"])
+        for at in ("06:45", "07:00", "18:00"):
+            self.assertEqual(self.run_cmd("remind", at=at), 0)
+        self.assertEqual(self.to(), ["A", "B", "B"])  # ca Tối chính B trực: chỉ một tin
+        self.assertEqual(self.ms.sent[1][1], ["Sắp đến ca Sáng (7h-12h), thứ Năm 24/12/2026", "Người trực: A"])
 
-    def test_ca_trong_thi_bao_nguoi_phan_lich(self):
+    def test_ca_trong_thi_bao_nguoi_phan_lich_roi_nhac_khi_da_dien(self):
         os.environ.update(DUTY_SUMMARY_TO="B", DUTY_UNASSIGNED_TO="B, A")
+        make_book(self.ms.xlsx, thu=(None, None, None))
+        for at in ("06:45", "07:00"):
+            self.assertEqual(self.run_cmd("remind", at=at), 0)
+        want = ["Lịch trực chưa được phân công", "Sáng (7h-12h), thứ Năm 24/12/2026"]
+        self.assertEqual(self.ms.sent, [("B", want), ("A", want)])
         make_book(self.ms.xlsx, thu=("A", None, None))
-        eve = date(2026, 12, 23)
-        self.assertEqual(self.run_cmd("remind", "--when", "tomorrow", today=eve), 0)
-        self.assertEqual(self.to(), ["A", "B"])  # hôm trước chỉ có tin tổng hợp
-        self.assertIn("Tối (18h-24h): chưa phân công", self.ms.sent[1][1])
         self.ms.sent.clear()
-        self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        want = ["Lịch trực chưa được phân công", "thứ Năm 24/12/2026: Chiều (12h-18h), Tối (18h-24h)"]
-        self.assertEqual(self.ms.sent[2:], [("B", want), ("A", want)])
+        self.assertEqual(self.run_cmd("remind", at="07:15"), 0)
+        self.assertEqual([(n, x[0]) for n, x in self.ms.sent], [("A", "Ca trực của bạn đã bắt đầu"), ("B", "Đang trong ca Sáng (7h-12h), thứ Năm 24/12/2026")])
         self.assertEqual(self.ms.alerts, [])
 
-    def test_trong_ca_ngay_hoac_khong_co_ngay_thi_chi_mot_tin(self):
-        os.environ.update(DUTY_SUMMARY_TO="B", DUTY_UNASSIGNED_TO="B,A")
-        make_book(self.ms.xlsx, thu=(None, None, None))
-        self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        self.assertEqual(self.to(), ["B", "A"])
-        self.ms.sent.clear()
-        self.assertEqual(self.run_cmd("remind", "--when", "today", today=date(2027, 3, 1)), 0)
-        self.assertEqual([m[1] for _, m in self.ms.sent], ["thứ Hai 01/03/2027: file lịch chưa có ngày này"] * 2)
+    def test_file_chua_co_ngay_thi_coi_nhu_ca_trong(self):
+        os.environ["DUTY_UNASSIGNED_TO"] = "A"
+        for at in ("00:00", "06:45", "11:45", "17:45"):
+            self.assertEqual(self.run_cmd("remind", today=date(2027, 3, 1), at=at), 0)
+        self.assertEqual([x[1] for _, x in self.ms.sent], [f"{s}, thứ Hai 01/03/2027" for s in ("Sáng (7h-12h)", "Chiều (12h-18h)", "Tối (18h-24h)")])
+
+    def test_ca_trong_va_thieu_webhook_thi_canh_bao(self):
+        make_book(self.ms.xlsx, thu=("C", None, "A"))
+        self.assertEqual(self.run_cmd("remind"), 0)
+        self.assertIn("C chưa có webhook", self.out.getvalue())
+        self.assertEqual(self.run_cmd("remind", at="12:00"), 0)
+        self.assertIn("chưa có người trực: Chiều", self.out.getvalue())
+        self.assertEqual((self.to(), len(self.ms.alerts)), ([], 2))
 
     def test_mot_nguoi_loi_thi_lan_sau_chi_gui_nguoi_do(self):
-        self.ms.broken = {"A"}
-        self.assertEqual(self.run_cmd("remind", "--when", "today"), 1)
-        self.assertEqual(self.to(), ["B"])
+        self.ms.broken = {"B"}
+        self.assertEqual(self.run_cmd("remind", at="12:00"), 1)
+        self.assertEqual(self.to(), ["A"])
         self.ms.broken = set()
-        self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        self.assertEqual(self.to(), ["B", "A"])
+        self.assertEqual(self.run_cmd("remind", at="12:05"), 0)
+        self.assertEqual(self.to(), ["A", "B"])
 
     def test_check_va_dry_run_khong_gui(self):
-        self.assertEqual(self.run_cmd("remind", "--when", "today", "--dry-run"), 0)
-        self.assertIn("[dry-run] A: Hôm nay", self.out.getvalue())
+        self.assertEqual(self.run_cmd("remind", "--dry-run", "--at", "11:45", at="00:10"), 0)
+        self.assertIn("[dry-run] A: Sắp đến ca trực của bạn: Chiều", self.out.getvalue())
+        self.assertNotIn("Sáng", self.out.getvalue())
         self.ms.xlsx.unlink()
         self.assertEqual(self.run_cmd("check"), 0)  # dùng bản lưu, vẫn không cảnh báo ra ngoài
         self.assertIn("lịch lưu lúc", self.out.getvalue())
@@ -250,23 +270,22 @@ class RemindTest(unittest.TestCase):
     def test_tai_loi_thi_dung_ban_luu(self):
         self.run_cmd("check")
         self.ms.xlsx.write_text("hỏng")
-        self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
+        self.assertEqual(self.run_cmd("remind"), 0)
         self.assertIn("lịch lưu lúc", self.ms.sent[0][1][-1])
         self.assertEqual(len(self.ms.alerts), 1)
 
     def test_doc_ban_sao_onedrive_va_bao_khi_cu(self):
         os.environ["DUTY_ONEDRIVE_PATH"] = "/Lịch/a b.xlsx"
         self.ms.modified = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self.assertEqual(self.run_cmd("remind", "--when", "today"), 0)
-        self.assertEqual((self.to(), self.ms.alerts), (["A", "B"], []))
+        self.assertEqual(self.run_cmd("remind"), 0)
+        self.assertEqual((self.to(), self.ms.alerts), (["A"], []))
         self.ms.modified = "2020-01-01T00:00:00Z"
-        self.assertEqual(self.run_cmd("remind", "--when", "tomorrow", today=date(2026, 12, 23)), 0)
+        self.assertEqual(self.run_cmd("remind", at="11:45"), 0)
         self.assertEqual(len(self.ms.alerts), 1)
         self.assertIn("flow chép file có thể đã dừng", self.out.getvalue())
 
     def test_loi_cau_hinh(self):
-        self.assertEqual(self.run_cmd("remind", "--when", "today", today=date(2027, 3, 1)), 1)
-        self.assertIn("không có ngày", self.out.getvalue())
+        self.assertEqual(self.run_cmd("check"), 0)
         (self.tmp / ".local/state/csa-duty/lich-truc.xlsx").unlink()  # không còn bản lưu để dùng tạm
         self.ms.expired = True
         self.assertEqual(self.run_cmd("check"), 1)

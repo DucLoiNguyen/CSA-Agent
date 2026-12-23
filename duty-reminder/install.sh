@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Cài khối nhắc lịch trực trên VM. Chạy lại nhiều lần được.
 #   ./duty-reminder/install.sh preflight   kiểm tra điều kiện (không đổi gì)
-#   ./duty-reminder/install.sh timer       cài timer người dùng: 17:00 nhắc ngày mai, 6:30 nhắc hôm nay
+#   ./duty-reminder/install.sh timer       cài timer người dùng: nhắc người trực trước mỗi ca 15 phút
 #   ./duty-reminder/install.sh uninstall   gỡ timer (giữ ~/.local/state/csa-duty)
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 UNIT_DIR="$HOME/.config/systemd/user"
-UNITS=(csa-duty@.service csa-duty-today.timer csa-duty-tomorrow.timer)
-TIMERS=(csa-duty-today.timer csa-duty-tomorrow.timer)
+UNITS=(csa-duty.service csa-duty.timer)
+# Bản cũ nhắc lúc 6:30 và 17:00
+OLD_TIMERS=(csa-duty-today.timer csa-duty-tomorrow.timer)
+OLD_UNITS=("${OLD_TIMERS[@]}" csa-duty@.service)
 
 preflight() {
   local rc=0 env="$HOME/.config/ticket-triage.env"
@@ -23,16 +25,23 @@ preflight() {
   return $rc
 }
 
+remove_old() {
+  systemctl --user disable --now "${OLD_TIMERS[@]}" 2>/dev/null || true
+  for u in "${OLD_UNITS[@]}"; do rm -f "${UNIT_DIR:?}/${u:?}"; done
+}
+
 timer() {
   mkdir -p "$UNIT_DIR"
+  remove_old
   for u in "${UNITS[@]}"; do sed "s#@DIR@#$REPO#g" "$REPO/duty-reminder/systemd/$u" > "$UNIT_DIR/$u"; done
   systemctl --user daemon-reload
-  systemctl --user enable --now "${TIMERS[@]}"
+  systemctl --user enable --now csa-duty.timer
   systemctl --user list-timers 'csa-duty*' --no-pager
 }
 
 uninstall() {
-  systemctl --user disable --now "${TIMERS[@]}" 2>/dev/null || true
+  remove_old
+  systemctl --user disable --now csa-duty.timer 2>/dev/null || true
   for u in "${UNITS[@]}"; do rm -f "${UNIT_DIR:?}/${u:?}"; done
   systemctl --user daemon-reload
   echo "Đã gỡ. Bản lưu lịch còn ở ~/.local/state/csa-duty"

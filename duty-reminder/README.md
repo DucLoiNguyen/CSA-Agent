@@ -1,17 +1,18 @@
 # Khối 8: nhắc lịch trực qua Teams
 Đọc file Excel lịch trực trên SharePoint (Microsoft Graph, tài khoản người dùng) và gửi thẻ Teams vào webhook riêng của từng người có ca. Không dùng AI.
 
-| Giờ (hằng ngày) | Nhắn cho |
-|---|---|
-| 17:00 | người trực ngày mai |
-| 6:30 | người trực hôm nay (trước ca sáng 7h) |
-| 17:00 và 6:30 | `DUTY_SUMMARY_TO` (người phân lịch): một tin gồm ca của mọi người trong ngày đó |
-| 6:30, khi hôm đó còn ca trống | `DUTY_UNASSIGNED_TO`: "Lịch trực chưa được phân công" kèm tên ca |
+Trước mỗi ca 15 phút (theo giờ ghi trong file, hiện là 6:45, 11:45, 17:45):
 
-Mỗi người nhận một tin gồm mọi ca của mình trong ngày. Người không có ca và không nằm trong hai danh sách trên thì không nhận gì.
+| Nhắn cho | Nội dung |
+|---|---|
+| Người trực ca đó | "Sắp đến ca trực của bạn" kèm ca và ngày |
+| `DUTY_SUMMARY_TO` (người phân lịch) | ai trực ca đó |
+| `DUTY_UNASSIGNED_TO`, khi ca đó còn trống | "Lịch trực chưa được phân công" kèm ca và ngày |
+
+Timer chạy mỗi 15 phút, mỗi người chỉ nhận một tin cho một ca. Lịch điền hoặc đổi người khi ca đang diễn ra thì người mới được nhắc ở lượt kế tiếp; VM bật muộn cũng vậy.
 
 ## File Excel
-- Sheet `DangKy`: mỗi tuần một khối, dòng đầu có ô `Ca` và 7 ô ngày, bên dưới là `Sáng`/`Chiều`/`Tối`. Dòng `Âm lịch` được bỏ qua. Một ô nhiều người thì cách nhau bằng dấu phẩy.
+- Sheet `DangKy`: mỗi tuần một khối, dòng đầu có ô `Ca` và 7 ô ngày, bên dưới là `Sáng`/`Chiều`/`Tối` kèm giờ ở cột `Ca` (`7h-12h`, `13h30-18h`). Dòng `Âm lịch` được bỏ qua. Một ô nhiều người thì cách nhau bằng dấu phẩy.
 
 Không đọc `DuLieu` và `LichTuan` vì hai sheet đó là công thức, có thể giữ giá trị cũ. Bố cục đổi mà không nhận ra thì báo lỗi, không đoán.
 
@@ -46,7 +47,7 @@ Không đọc `DuLieu` và `LichTuan` vì hai sheet đó là công thức, có t
 8. Gửi một tin thử cho từng người: `./duty-reminder/duty-reminder.sh test --to <tên trên lịch>` (thêm `--when today` để gửi kèm lịch cả ngày)
 9. Bật: `./duty-reminder/install.sh timer`
 
-Tuỳ chọn: `DUTY_SHEET=<tên>` (mặc định `DangKy`), `DUTY_FILE=/duong/dan.xlsx` (đọc file trên máy, để thử). Đổi giờ: sửa `systemd/*.timer` rồi chạy lại bước 9.
+Tuỳ chọn: `DUTY_SHEET=<tên>` (mặc định `DangKy`), `DUTY_FILE=/duong/dan.xlsx` (đọc file trên máy, để thử). Đổi giờ ca: sửa trong file lịch, theo mốc 15 phút (7h, 13h30...). Xem trước lúc nào nhắc ai: `./duty-reminder/duty-reminder.sh remind --dry-run --at 11:45`.
 
 ## Cần biết
 - Tin hiện là của bot Workflows. Flow thuộc người tạo: người đó nghỉ hoặc tắt flow thì ngừng nhắc.
@@ -56,7 +57,7 @@ Tuỳ chọn: `DUTY_SHEET=<tên>` (mặc định `DangKy`), `DUTY_FILE=/duong/da
 ## Khi có lỗi
 Lỗi, người thiếu webhook (và ca trống, khi chưa đặt `DUTY_UNASSIGNED_TO`) được ghi vào journal, và gửi vào kênh cảnh báo của lớp 1 nếu `notify/` đã cấu hình.
 - Không tải hoặc không đọc được file mới: dùng bản tốt gần nhất, trong tin có ghi giờ lưu.
-- Gửi lỗi: chạy lại sau 5 phút, tối đa 3 lần, chỉ gửi tiếp cho người chưa nhận. Webhook trả mã 202 ngay khi nhận, nên lỗi bên trong flow phải xem ở lịch sử chạy của flow.
-- Log: `journalctl --user -u 'csa-duty@*' -n 30 --no-pager`
+- Gửi lỗi: chạy lại sau 5 phút, tới khi ca đó tan, chỉ gửi tiếp cho người chưa nhận. Webhook trả mã 202 ngay khi nhận, nên lỗi bên trong flow phải xem ở lịch sử chạy của flow.
+- Log: `journalctl --user -u csa-duty -n 30 --no-pager`
 
 Test: `cd duty-reminder && python3 -m unittest test_duty_reminder` (Microsoft giả, không cần mạng).
