@@ -10,6 +10,7 @@ Cấu hình bằng biến môi trường (~/.config/ticket-triage.env), xem duty
   DUTY_CLIENT_ID, DUTY_TENANT_ID   mã ứng dụng và mã tổ chức trên Microsoft Entra
   DUTY_ONEDRIVE_PATH               file lịch trong OneDrive của tài khoản đăng nhập, vd "Lich truc/Lich_truc_OT.xlsx" (ưu tiên)
   DUTY_FILE_URL                    hoặc link chia sẻ của file lịch  (hoặc DUTY_FILE=<file trên máy>, để thử)
+  DUTY_FILE_SCOPE                  tuỳ chọn, Files.ReadWrite (mặc định) hoặc Files.Read.All (cần cho DUTY_FILE_URL trên site nhóm)
   DUTY_SHEET                       tuỳ chọn, mặc định DangKy
   DUTY_WEBHOOKS                    tuỳ chọn, mặc định ~/.config/csa-duty-webhooks.json: {"tên trên lịch": "URL webhook"} (bí mật)
 Lỗi và ca trống báo qua notify/notify.py (kênh cảnh báo của lớp 1, nếu có) và ghi vào journal.

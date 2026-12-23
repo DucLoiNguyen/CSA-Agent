@@ -15,9 +15,10 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Files.ReadWrite: quyền thấp nhất Graph nhận khi mở link chia sẻ (/shares). Mã chỉ đọc file, không ghi.
-# Không dùng Files.Read.All: chính sách mặc định của Microsoft bắt quản trị viên duyệt quyền đó.
-SCOPES = "User.Read Files.ReadWrite offline_access"
+# Files.ReadWrite: chỉ đọc được file trong OneDrive của tài khoản đăng nhập, người dùng tự duyệt được.
+# Files.Read.All: đọc được cả file trên site nhóm (DUTY_FILE_URL), thường cần quản trị viên duyệt.
+FILE_SCOPES = ("Files.ReadWrite", "Files.Read.All")
+
 
 
 class GraphError(Exception):
@@ -50,6 +51,10 @@ class Graph:
         self.tenant = os.environ.get("DUTY_TENANT_ID", "").strip()
         if not (self.client and self.tenant):
             raise GraphError("chưa đặt DUTY_CLIENT_ID và DUTY_TENANT_ID (xem duty-reminder/README.md)")
+        file_scope = os.environ.get("DUTY_FILE_SCOPE", "").strip() or FILE_SCOPES[0]
+        if file_scope not in FILE_SCOPES:
+            raise GraphError(f"DUTY_FILE_SCOPE phải là một trong: {', '.join(FILE_SCOPES)}")
+        self.scopes = f"User.Read {file_scope} offline_access"
         self.token_file = Path(os.environ.get("DUTY_TOKEN_FILE", str(Path.home() / ".config/csa-duty-token.json")))
         self._access = ""
 
@@ -61,7 +66,7 @@ class Graph:
         return json.loads(_request(req, "đăng nhập Microsoft"))
 
     def login(self, sleep=time.sleep) -> str:
-        code = self._oauth("devicecode", scope=SCOPES)
+        code = self._oauth("devicecode", scope=self.scopes)
         print(f"Mở {code['verification_uri']} trên máy bất kỳ, nhập mã {code['user_code']}, rồi đăng nhập tài khoản xem được file lịch.", flush=True)
         wait, deadline = int(code.get("interval", 5)), time.monotonic() + int(code["expires_in"])
         while time.monotonic() < deadline:
@@ -96,25 +101,25 @@ class Graph:
             except (OSError, ValueError, KeyError) as exc:
                 raise GraphError("chưa đăng nhập Microsoft: chạy ./duty-reminder/duty-reminder.sh login") from exc
             try:
-                self._save(self._oauth("token", grant_type="refresh_token", refresh_token=refresh, scope=SCOPES))
+                self._save(self._oauth("token", grant_type="refresh_token", refresh_token=refresh, scope=self.scopes))
             except GraphError as exc:
                 if "invalid_grant" in str(exc) or "interaction_required" in str(exc):
-                    raise GraphError("đăng nhập Microsoft đã hết hạn: chạy lại ./duty-reminder/duty-reminder.sh login") from exc
+                    raise GraphError("đăng nhập Microsoft đã hết hạn hoặc chưa được duyệt quyền: chạy lại ./duty-reminder/duty-reminder.sh login") from exc
                 raise
         return self._access
 
     # ---------- gọi Graph ----------
 
-    def call(self, what: str, method: str, path: str, **headers: str) -> dict:
+    def call(self, what: str, method: str, path: str) -> dict:
         req = urllib.request.Request(_base("CSA_GRAPH_URL", "https://graph.microsoft.com/v1.0") + path, method=method,
-                                     headers={"Authorization": f"Bearer {self._bearer()}", **headers})
+                                     headers={"Authorization": f"Bearer {self._bearer()}"})
         return json.loads(_request(req, what) or b"{}")
 
     def download_shared(self, share_url: str, dest: Path) -> None:
-        """Mở link chia sẻ. File trên site nhóm có thể bị 403 với quyền Files.ReadWrite."""
+        """Mở link chia sẻ. File trên site nhóm cần quyền Files.Read.All, thiếu thì 403."""
         # Link chép từ app có thể còn "&amp;"
         share = "u!" + base64.urlsafe_b64encode(html.unescape(share_url).encode()).decode().rstrip("=")
-        self._save_item(self.call("mở link SharePoint", "GET", f"/shares/{share}/driveItem", Prefer="redeemSharingLinkIfNecessary"), dest)
+        self._save_item(self.call("mở link SharePoint", "GET", f"/shares/{share}/driveItem"), dest)
 
     def download_mine(self, path: str, dest: Path) -> float:
         """Tải file trong OneDrive của tài khoản đăng nhập. Trả về số giờ từ lần sửa cuối."""

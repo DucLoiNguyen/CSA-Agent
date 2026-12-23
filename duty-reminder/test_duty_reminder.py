@@ -16,7 +16,7 @@ from unittest import mock
 import openpyxl
 
 import duty_reminder as dr
-from graph import Graph
+from graph import Graph, GraphError
 
 THU = date(2026, 12, 24)  # thứ Năm
 WEEK = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"]
@@ -50,6 +50,7 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
     expired = False
     download_auth: list = []
     modified = ""
+    scopes: list = []
 
     def reply(self, status, body):
         self.send_response(status)
@@ -67,7 +68,6 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
             return self.reply(200, {"userPrincipalName": "Reader@x.vn"})
         if self.path == "/me/drive/root:/L%E1%BB%8Bch/a%20b.xlsx":
             return self.reply(200, {"@microsoft.graph.downloadUrl": f"http://{self.headers['Host']}/download", "lastModifiedDateTime": cls.modified})
-        assert self.headers.get("Prefer") == "redeemSharingLinkIfNecessary"
         share = self.path.split("/")[2]
         url = base64.urlsafe_b64decode(share[2:] + "=" * (-len(share[2:]) % 4)).decode()
         if url != "https://sp/Doc.aspx?a=1&b=2":
@@ -84,6 +84,7 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
             return self.reply(200, {"device_code": "DC", "user_code": "ABC", "verification_uri": "https://ms/device", "interval": 1, "expires_in": 900})
         if self.path == "/T/oauth2/v2.0/token":
             form = dict(urllib.parse.parse_qsl(raw))
+            cls.scopes.append(form.get("scope"))
             if cls.pending:
                 cls.pending -= 1
                 return self.reply(400, {"error": "authorization_pending"})
@@ -236,7 +237,7 @@ class RemindTest(unittest.TestCase):
         (self.tmp / ".local/state/csa-duty/lich-truc.xlsx").unlink()  # không còn bản lưu để dùng tạm
         self.ms.expired = True
         self.assertEqual(self.run_cmd("check"), 1)
-        self.assertIn("đã hết hạn: chạy lại", self.out.getvalue())
+        self.assertIn("chạy lại", self.out.getvalue())
         self.token.unlink()
         self.assertEqual(self.run_cmd("check"), 1)
         self.assertIn("chưa đăng nhập", self.out.getvalue())
@@ -253,6 +254,16 @@ class RemindTest(unittest.TestCase):
         self.assertIn("nhập mã ABC", out.getvalue())
         self.assertEqual(stat.S_IMODE(self.token.stat().st_mode), 0o600)
         self.assertEqual(json.loads(self.token.read_text()), {"refresh_token": "RT"})
+
+    def test_chon_quyen_doc_file(self):
+        self.ms.scopes = []
+        self.run_cmd("check")
+        os.environ["DUTY_FILE_SCOPE"] = "Files.Read.All"
+        self.run_cmd("check")
+        self.assertEqual(self.ms.scopes, ["User.Read Files.ReadWrite offline_access", "User.Read Files.Read.All offline_access"])
+        os.environ["DUTY_FILE_SCOPE"] = "Mail.Read"
+        with self.assertRaisesRegex(GraphError, "DUTY_FILE_SCOPE"):
+            Graph()
 
     def test_gui_thu(self):
         self.assertEqual(self.run_cmd("test", "--to", "a"), 0)

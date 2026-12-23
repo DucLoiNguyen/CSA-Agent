@@ -28,7 +28,9 @@ Không đọc `DuLieu` và `LichTuan` vì hai sheet đó là công thức, có t
    Đây là bản sao file lịch trong OneDrive của tài khoản đăng nhập, vì `Files.ReadWrite` không mở được file nằm trên site nhóm (403), còn `Files.Read.All` cần quản trị viên duyệt. Giữ bản sao luôn mới bằng một flow Power Automate:
    - Chép tay file gốc vào OneDrive một lần (Copy to > My files).
    - Scheduled cloud flow, Recurrence 15 phút; SharePoint **Get file content** (chọn file gốc); OneDrive for Business **Update file** (chọn bản sao, File Content = kết quả bước trước).
-   Bản sao quá 24 giờ chưa cập nhật thì có cảnh báo. Nếu file gốc mở được bằng link chia sẻ thì có thể đặt `DUTY_FILE_URL='<link>'` thay cho dòng này.
+   Bản sao quá 24 giờ chưa cập nhật thì có cảnh báo.
+
+   **Khi quản trị viên đã duyệt `Files.Read.All`** thì đọc thẳng file gốc, không cần bản sao và flow: thay dòng `DUTY_ONEDRIVE_PATH` bằng `DUTY_FILE_SCOPE=Files.Read.All` và `DUTY_FILE_URL='<link từ nút Copy link>'`, rồi `login` lại.
 4. **Webhook từng người** (một người tạo hết được, mỗi người một flow):
    - Trong Teams mở ứng dụng **Workflows**, chọn mẫu **Send webhook alerts to a chat**, chọn một chat bất kỳ, Save.
    - Mở flow vừa tạo, bấm Edit, ở bước đăng thẻ đặt **Post as** = `Flow bot`, **Post in** = `Chat with Flow bot`, **Recipient** = email của người đó, Save. Như vậy chỉ người đó thấy tin.
