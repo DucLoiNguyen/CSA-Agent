@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nạp cấu hình rồi chạy duty_reminder.py (timer csa-duty gọi mỗi 15 phút; chạy tay cũng dùng file này).
 #   ./duty-reminder/duty-reminder.sh login | check | test --to TÊN [--when today|tomorrow]
-#   ./duty-reminder/duty-reminder.sh on | off | status      bật, tắt, xem trạng thái nhắc tự động
+#   ./duty-reminder/duty-reminder.sh on | off [TÊN, TÊN] | status   bật, tắt (mọi người hoặc từng người), xem trạng thái
 #   ./duty-reminder/duty-reminder.sh remind [--dry-run [--at 11:45]]
 set -euo pipefail
 ENV_FILE="${TICKET_TRIAGE_ENV:-$HOME/.config/ticket-triage.env}"
