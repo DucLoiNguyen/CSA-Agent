@@ -49,6 +49,21 @@ Không đọc `DuLieu` và `LichTuan` vì hai sheet đó là công thức, có t
 
 Tuỳ chọn: `DUTY_SHEET=<tên>` (mặc định `DangKy`), `DUTY_FILE=/duong/dan.xlsx` (đọc file trên máy, để thử). Đổi giờ ca: sửa trong file lịch, theo mốc 15 phút (7h, 13h30...). Xem trước lúc nào nhắc ai: `./duty-reminder/duty-reminder.sh remind --dry-run --at 11:45`.
 
+## Bật, tắt
+Đổi có hiệu lực từ lượt kế tiếp, giữ nguyên qua khởi động lại VM và `git pull`.
+
+| Lệnh (`./duty-reminder/duty-reminder.sh ...`) | Tác dụng |
+|---|---|
+| `off` / `on` | tắt / bật cho mọi người, bỏ các thiết lập riêng |
+| `off Tấn` / `on Tấn` | chỉ đổi cho người đó; nhiều người: `off Tấn, Hoàng TT` |
+| `off` rồi `on Lợi` | tắt hết, chỉ giữ cho Lợi |
+| `status` | xem ai đang bật, ai đang tắt |
+
+- Tắt một người là ngừng mọi tin gửi cho người đó, gồm cả tin tổng hợp và "Lịch trực chưa được phân công".
+- Tắt chung (`off`) thì cảnh báo lỗi của khối này cũng ngừng.
+- Bật lại giữa ca mà chưa nhắc thì được nhắc ở lượt kế tiếp; ca đã tan thì thôi.
+- `check`, `test` và `remind --dry-run` vẫn dùng được khi đang tắt.
+
 ## Cần biết
 - Tin hiện là của bot Workflows. Flow thuộc người tạo: người đó nghỉ hoặc tắt flow thì ngừng nhắc.
 - Đăng nhập tự gia hạn mỗi lần chạy, nhưng mất hiệu lực khi đổi mật khẩu, khi quản trị viên thu hồi, hoặc 90 ngày không dùng. Khi đó chạy lại bước 5.

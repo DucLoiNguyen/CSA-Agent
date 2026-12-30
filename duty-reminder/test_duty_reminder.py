@@ -252,6 +252,47 @@ class RemindTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("remind", at="12:05"), 0)
         self.assertEqual(self.to(), ["A", "B"])
 
+    def test_bat_tat(self):
+        self.assertEqual(self.run_cmd("status"), 0)
+        self.assertIn("BẬT", self.out.getvalue())
+        self.assertEqual(self.run_cmd("off", at="06:00"), 0)
+        self.run_cmd("off", at="06:30")  # tắt lần nữa vẫn giữ giờ tắt đầu tiên
+        self.assertIn("TẮT từ 06:00 24/12/2026", self.out.getvalue())
+        self.ms.xlsx.unlink()  # đang tắt thì không đọc file nên cũng không cảnh báo
+        self.assertEqual(self.run_cmd("remind"), 0)
+        self.assertEqual((self.ms.sent, self.ms.alerts), ([], []))
+        make_book(self.ms.xlsx)
+        self.run_cmd("remind", "--dry-run")
+        self.assertIn("[dry-run] A", self.out.getvalue())
+        self.run_cmd("on")
+        self.assertEqual(self.run_cmd("remind"), 0)
+        self.assertEqual(self.to(), ["A"])
+
+    def test_bat_tat_tung_nguoi(self):
+        self.run_cmd("off", "a")
+        self.assertIn("lịch trực: BẬT.\n  A: TẮT\n  B: bật", self.out.getvalue())
+        self.assertEqual(self.run_cmd("remind", at="12:00"), 0)
+        self.assertEqual(self.to(), ["B"])
+        self.run_cmd("remind", "--dry-run", "--at", "11:45")
+        self.assertIn("[dry-run] A (đang tắt", self.out.getvalue())
+        self.run_cmd("on", "A")  # bật lại giữa ca thì được nhắc
+        self.assertEqual(self.run_cmd("remind", at="12:15"), 0)
+        self.assertEqual(self.to(), ["B", "A"])
+
+    def test_tat_chung_giu_bat_mot_nguoi(self):
+        make_book(self.ms.xlsx, thu=("A", "B, A", "C"))
+        self.run_cmd("off")
+        self.run_cmd("on", "A,", "b")
+        self.assertIn("A: bật\n  B: bật", self.out.getvalue())
+        self.run_cmd("off", "B")
+        self.assertEqual(self.run_cmd("remind", at="12:00"), 0)
+        self.assertEqual(self.run_cmd("remind", at="18:00"), 0)
+        self.assertEqual((self.to(), self.ms.alerts), (["A"], []))  # C thiếu webhook cũng không cảnh báo
+        self.run_cmd("on")  # bật chung bỏ các thiết lập riêng
+        self.assertIn("BẬT.\n  A: bật\n  B: bật", self.out.getvalue())
+        self.assertEqual(self.run_cmd("off", "Z"), 1)
+        self.assertIn("các tên đang có: A, B", self.out.getvalue())
+
     def test_check_va_dry_run_khong_gui(self):
         self.assertEqual(self.run_cmd("remind", "--dry-run", "--at", "11:45", at="00:10"), 0)
         self.assertIn("[dry-run] A: Sắp đến ca trực của bạn: Chiều", self.out.getvalue())

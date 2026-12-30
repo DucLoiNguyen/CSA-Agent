@@ -5,6 +5,8 @@
   duty_reminder.py check [--days 14]                           chỉ in: lịch đọc được, ai chưa có webhook
   duty_reminder.py test --to TÊN [--when today|tomorrow]       gửi một tin thử cho một người (--when: kèm lịch cả ngày)
   duty_reminder.py remind [--dry-run [--at 11:45]]             nhắc ca sắp bắt đầu trong 15 phút (timer gọi mỗi 15 phút)
+  duty_reminder.py on|off [TÊN, TÊN]                           bật, tắt nhắc tự động cho mọi người hoặc cho người được nêu
+  duty_reminder.py status                                      xem ai đang bật, ai đang tắt
 
 Cấu hình bằng biến môi trường (~/.config/ticket-triage.env), xem duty-reminder/README.md:
   DUTY_CLIENT_ID, DUTY_TENANT_ID   mã ứng dụng và mã tổ chức trên Microsoft Entra
@@ -132,6 +134,7 @@ class Webhooks:
 
     def __init__(self, mapping: dict[str, str]):
         self.exact = {tidy(k).lower(): v.strip() for k, v in mapping.items() if v.strip()}
+        self.names = [tidy(k) for k, v in mapping.items() if v.strip()]
         self.folded: dict[str, set[str]] = {}
         for k, v in self.exact.items():
             self.folded.setdefault(fold(k), set()).add(v)
@@ -252,7 +255,50 @@ def due_shifts(schedule: Schedule, now: datetime) -> list[tuple[date, Shift, boo
     return due
 
 
+class Switch:
+    """Bật tắt chung (file `off`) và riêng từng người (`people.json`: {"tan": "off"}). Riêng thắng chung."""
+
+    def __init__(self) -> None:
+        self.flag, self.file = state_dir() / "off", state_dir() / "people.json"
+        self.since = (self.flag.read_text().strip() or "không rõ") if self.flag.exists() else ""  # rỗng = đang bật
+        self.people: dict[str, str] = json.loads(self.file.read_text()) if self.file.exists() else {}
+
+    def is_on(self, name: str) -> bool:
+        return self.people.get(fold(name), "off" if self.since else "on") == "on"
+
+    def all_off(self) -> bool:
+        return bool(self.since) and "on" not in self.people.values()
+
+
+def cmd_switch(cmd: str, names: list[str], now: datetime) -> int:
+    old = Switch()
+    if cmd != "status" and names:
+        hooks = Webhooks.load()
+        unknown = [n for n in names if not hooks.url(n)]
+        if unknown:
+            raise DutyError(f"không có webhook tên {', '.join(unknown)}; các tên đang có: {', '.join(hooks.names)}")
+        old.file.write_text(json.dumps({**old.people, **{fold(n): cmd for n in names}}))
+    elif cmd != "status":  # áp dụng cho tất cả, bỏ các thiết lập riêng
+        old.file.unlink(missing_ok=True)
+        if cmd == "on":
+            old.flag.unlink(missing_ok=True)
+        elif not old.since:
+            old.flag.write_text(f"{now:%H:%M %d/%m/%Y}")
+    switch = Switch()
+    print(f"Nhắc lịch trực: TẮT từ {switch.since}." if switch.since else "Nhắc lịch trực: BẬT.")
+    for name in Webhooks.load().names:
+        print(f"  {name}: {'bật' if switch.is_on(name) else 'TẮT'}")
+    return 0
+
+
 def cmd_remind(dry_run: bool, now: datetime) -> int:
+    switch = Switch()
+    if not dry_run and switch.all_off():
+        print("Nhắc lịch trực đang tắt, bỏ qua.")
+        return 0
+    if switch.since:  # tắt chung, chỉ còn vài người bật riêng: không báo gì vào kênh cảnh báo
+        global alerts_on
+        alerts_on = False
     schedule = load_schedule()
     summary_to, unassigned_to = people_from("DUTY_SUMMARY_TO"), people_from("DUTY_UNASSIGNED_TO")
     hooks = None if dry_run else Webhooks.load()
@@ -272,14 +318,14 @@ def cmd_remind(dry_run: bool, now: datetime) -> int:
                 problems.append(f"chưa có người trực: {where}")
         if dry_run:
             for _, name, title, line in messages:
-                print(f"[dry-run] {name}: {title}: {line}")
+                print(f"[dry-run] {name}{'' if switch.is_on(name) else ' (đang tắt, sẽ không gửi)'}: {title}: {line}")
             continue
 
         marker = state_dir() / f"sent-{day.isoformat()}.json"
         sent: list[str] = json.loads(marker.read_text()) if marker.exists() else []
         for key, name, title, line in messages:
             key = f"{shift.label}|{key}"
-            if key in sent:
+            if key in sent or not switch.is_on(name):
                 continue
             url = hooks.url(name)
             if not url:
@@ -336,6 +382,9 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     remind.add_argument("--dry-run", action="store_true", help="chỉ in tin, không gửi, không cảnh báo")
     remind.add_argument("--at", type=time.fromisoformat, metavar="HH:MM", help="chỉ dùng với --dry-run: xem lúc đó sẽ nhắc ai")
     sub.add_parser("login")
+    sub.add_parser("status")
+    for name in ("on", "off"):
+        sub.add_parser(name).add_argument("names", nargs="*", metavar="TÊN", help="nhiều người thì cách nhau bằng dấu phẩy; bỏ trống = mọi người")
     test = sub.add_parser("test")
     test.add_argument("--to", required=True, metavar="TÊN")
     test.add_argument("--when", choices=("today", "tomorrow"), help="gửi thử lịch của cả ngày đó")
@@ -355,6 +404,9 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
             graph = Graph()
             print(f"Đã đăng nhập: {graph.login()}. Quyền được cấp: {graph.granted or 'không rõ'}.")
             return 0
+        if args.cmd in ("on", "off", "status"):
+            names = [tidy(x) for x in " ".join(getattr(args, "names", [])).split(",") if x.strip()]
+            return cmd_switch(args.cmd, names, now)
         if args.cmd == "test":
             return cmd_test(args.to, args.when, today)
         if args.cmd == "check":
