@@ -5,6 +5,7 @@
   duty_reminder.py check [--days 14]                           chỉ in: lịch đọc được, ai chưa có webhook
   duty_reminder.py test --to TÊN [--when today|tomorrow]       gửi một tin thử cho một người (--when: kèm lịch cả ngày)
   duty_reminder.py remind [--dry-run [--at 11:45]]             nhắc ca sắp bắt đầu trong 15 phút (timer gọi mỗi 15 phút)
+  duty_reminder.py on|off|status                               bật, tắt, xem trạng thái nhắc tự động
 
 Cấu hình bằng biến môi trường (~/.config/ticket-triage.env), xem duty-reminder/README.md:
   DUTY_CLIENT_ID, DUTY_TENANT_ID   mã ứng dụng và mã tổ chức trên Microsoft Entra
@@ -252,7 +253,27 @@ def due_shifts(schedule: Schedule, now: datetime) -> list[tuple[date, Shift, boo
     return due
 
 
+def off_since() -> str:
+    """Rỗng = đang bật."""
+    flag = state_dir() / "off"
+    return flag.read_text().strip() or "không rõ" if flag.exists() else ""
+
+
+def cmd_switch(cmd: str, now: datetime) -> int:
+    flag = state_dir() / "off"
+    if cmd == "on":
+        flag.unlink(missing_ok=True)
+    elif cmd == "off" and not flag.exists():
+        flag.write_text(f"{now:%H:%M %d/%m/%Y}")
+    since = off_since()
+    print(f"Nhắc lịch trực: TẮT từ {since}, không gửi tin và cảnh báo nào." if since else "Nhắc lịch trực: BẬT.")
+    return 0
+
+
 def cmd_remind(dry_run: bool, now: datetime) -> int:
+    if not dry_run and off_since():
+        print("Nhắc lịch trực đang tắt, bỏ qua.")
+        return 0
     schedule = load_schedule()
     summary_to, unassigned_to = people_from("DUTY_SUMMARY_TO"), people_from("DUTY_UNASSIGNED_TO")
     hooks = None if dry_run else Webhooks.load()
@@ -336,6 +357,8 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     remind.add_argument("--dry-run", action="store_true", help="chỉ in tin, không gửi, không cảnh báo")
     remind.add_argument("--at", type=time.fromisoformat, metavar="HH:MM", help="chỉ dùng với --dry-run: xem lúc đó sẽ nhắc ai")
     sub.add_parser("login")
+    for name in ("on", "off", "status"):
+        sub.add_parser(name)
     test = sub.add_parser("test")
     test.add_argument("--to", required=True, metavar="TÊN")
     test.add_argument("--when", choices=("today", "tomorrow"), help="gửi thử lịch của cả ngày đó")
@@ -355,6 +378,8 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
             graph = Graph()
             print(f"Đã đăng nhập: {graph.login()}. Quyền được cấp: {graph.granted or 'không rõ'}.")
             return 0
+        if args.cmd in ("on", "off", "status"):
+            return cmd_switch(args.cmd, now)
         if args.cmd == "test":
             return cmd_test(args.to, args.when, today)
         if args.cmd == "check":

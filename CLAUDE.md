@@ -36,7 +36,7 @@ Bí mật, KHÔNG đọc: `~/.config/ticket-triage.env`, `zalo-logger/.env`, `za
 
 ## Làm khi người dùng bấm duyệt (nói rõ lệnh, lý do, cách hoàn tác)
 - Khởi động lại dịch vụ: `sudo systemctl restart 9router|zalo-logger`, `systemctl --user restart hermes-gateway`, `sudo systemctl start zalo-export.timer`.
-- `./health/health.sh pause|resume|reset <khoá>`.
+- `./health/health.sh pause|resume|reset <khoá>`; `./duty-reminder/duty-reminder.sh on|off` (bật, tắt nhắc lịch trực; `status` chỉ xem).
 - Sửa file trong repo, sửa unit, `daemon-reload`, `git pull`, cài gói, đổi ngưỡng ở `~/.config/csa-health.env`.
 
 ## Luôn để người dùng tự làm (đưa lệnh từng dòng)

@@ -252,6 +252,22 @@ class RemindTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("remind", at="12:05"), 0)
         self.assertEqual(self.to(), ["A", "B"])
 
+    def test_bat_tat(self):
+        self.assertEqual(self.run_cmd("status"), 0)
+        self.assertIn("BẬT", self.out.getvalue())
+        self.assertEqual(self.run_cmd("off", at="06:00"), 0)
+        self.run_cmd("off", at="06:30")  # tắt lần nữa vẫn giữ giờ tắt đầu tiên
+        self.assertIn("TẮT từ 06:00 24/12/2026", self.out.getvalue())
+        self.ms.xlsx.unlink()  # đang tắt thì không đọc file nên cũng không cảnh báo
+        self.assertEqual(self.run_cmd("remind"), 0)
+        self.assertEqual((self.ms.sent, self.ms.alerts), ([], []))
+        make_book(self.ms.xlsx)
+        self.run_cmd("remind", "--dry-run")
+        self.assertIn("[dry-run] A", self.out.getvalue())
+        self.run_cmd("on")
+        self.assertEqual(self.run_cmd("remind"), 0)
+        self.assertEqual(self.to(), ["A"])
+
     def test_check_va_dry_run_khong_gui(self):
         self.assertEqual(self.run_cmd("remind", "--dry-run", "--at", "11:45", at="00:10"), 0)
         self.assertIn("[dry-run] A: Sắp đến ca trực của bạn: Chiều", self.out.getvalue())
